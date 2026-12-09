@@ -1,0 +1,2 @@
+-keep class * extends androidx.glance.appwidget.GlanceAppWidgetReceiver { *; }
+-keep class * extends androidx.glance.appwidget.action.ActionCallback { *; }

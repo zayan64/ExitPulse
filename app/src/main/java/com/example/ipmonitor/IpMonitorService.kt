@@ -10,6 +10,8 @@ import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.net.ConnectivityManager
 import android.net.Network
+import android.net.NetworkCapabilities
+import android.net.NetworkRequest
 import android.os.Build
 import android.os.IBinder
 import androidx.core.app.NotificationCompat
@@ -30,34 +32,75 @@ class IpMonitorService : Service() {
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var pollingJob: Job? = null
     private var networkChangeJob: Job? = null
-    private var callbackRegistered = false
+    private var vpnCallbackRegistered = false
+    private var defaultCallbackRegistered = false
+    @Volatile private var wasVpnActive = false
 
-    private val networkCallback = object : ConnectivityManager.NetworkCallback() {
-        override fun onAvailable(network: Network) = scheduleImmediateCheck()
-        override fun onLost(network: Network) = scheduleImmediateCheck()
+    private val defaultCallback = object : ConnectivityManager.NetworkCallback() {
+        override fun onAvailable(network: Network) = scheduleImmediateCheck(leakAlert = false)
+        override fun onLost(network: Network) = scheduleImmediateCheck(leakAlert = false)
+    }
+
+    private val vpnCallback = object : ConnectivityManager.NetworkCallback() {
+        override fun onAvailable(network: Network) {
+            wasVpnActive = true
+            _vpnActive.value = true
+            clearLeakAlertNotification()
+            scheduleImmediateCheck(leakAlert = false)
+        }
+
+        override fun onLost(network: Network) {
+            val stillOnVpn = checkVpnActive()
+            _vpnActive.value = stillOnVpn
+            if (wasVpnActive && !stillOnVpn && MonitorPrefs.isLeakAlertEnabled(applicationContext)) {
+                wasVpnActive = false
+                fireLeakAlertNotification()
+                scheduleImmediateCheck(leakAlert = true)
+            } else {
+                wasVpnActive = stillOnVpn
+                scheduleImmediateCheck(leakAlert = false)
+            }
+        }
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onCreate() {
         super.onCreate()
-        createNotificationChannel()
-        registerNetworkWatcher()
+        createNotificationChannels()
+        wasVpnActive = checkVpnActive()
+        _vpnActive.value = wasVpnActive
+        registerNetworkWatchers()
     }
 
-    private fun registerNetworkWatcher() {
+    private fun checkVpnActive(): Boolean = runCatching {
+        val cm = getSystemService(ConnectivityManager::class.java) ?: return false
+        cm.allNetworks.any { net ->
+            cm.getNetworkCapabilities(net)?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true
+        }
+    }.getOrDefault(false)
+
+    private fun registerNetworkWatchers() {
+        val cm = getSystemService(ConnectivityManager::class.java) ?: return
         runCatching {
-            val cm = getSystemService(ConnectivityManager::class.java)
-            cm?.registerDefaultNetworkCallback(networkCallback)
-            callbackRegistered = true
+            cm.registerDefaultNetworkCallback(defaultCallback)
+            defaultCallbackRegistered = true
+        }
+        runCatching {
+            val vpnReq = NetworkRequest.Builder()
+                .addTransportType(NetworkCapabilities.TRANSPORT_VPN)
+                .removeCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN)
+                .build()
+            cm.registerNetworkCallback(vpnReq, vpnCallback)
+            vpnCallbackRegistered = true
         }
     }
 
-    private fun scheduleImmediateCheck() {
+    private fun scheduleImmediateCheck(leakAlert: Boolean) {
         networkChangeJob?.cancel()
         networkChangeJob = serviceScope.launch {
-            delay(1_500L)
-            startPolling(forceRestart = true)
+            delay(1_200L)
+            startPolling(forceRestart = true, leakAlert = leakAlert)
         }
     }
 
@@ -83,34 +126,69 @@ class IpMonitorService : Service() {
         }
 
         _isRunning.value = true
-        startPolling(forceRestart = intent?.action == ACTION_RESTART_POLLING)
+        startPolling(forceRestart = intent?.action == ACTION_RESTART_POLLING, leakAlert = false)
         return START_STICKY
     }
 
-    private fun startPolling(forceRestart: Boolean) {
+    private fun startPolling(forceRestart: Boolean, leakAlert: Boolean) {
         if (!forceRestart && pollingJob?.isActive == true) return
         pollingJob?.cancel()
         pollingJob = serviceScope.launch {
+            var currentAlert = leakAlert
             while (isActive) {
                 val intervalMs = MonitorPrefs.getIntervalMs(applicationContext)
-                val result = IpInfoFetcher.fetchAndUpdateWidgets(applicationContext)
+                val vpnNow = checkVpnActive()
+                _vpnActive.value = vpnNow
+                if (vpnNow) currentAlert = false
+
+                val result = IpInfoFetcher.fetchAndUpdateWidgets(applicationContext, leakAlert = currentAlert)
                 val statusText = result.fold(
-                    onSuccess = { "${it.ip} (${it.place}, ${it.country}) • ${it.updatedAt}" },
+                    onSuccess = {
+                        val v6Note = if (it.ipv6 != null) " • IPv6: ${it.ipv6}" else ""
+                        "${it.ip} (${it.place}, ${it.country})$v6Note • ${it.updatedAt}"
+                    },
                     onFailure = { "Error: ${it.message ?: "Offline"}" }
                 )
                 _lastStatus.value = statusText
-                updateNotification(statusText)
+                updateNotification(if (currentAlert) "VPN DROPPED • $statusText" else statusText)
                 delay(intervalMs)
             }
         }
     }
 
-    private fun createNotificationChannel() {
-        val channel = NotificationChannel(CHANNEL_ID, "ExitPulse Service", NotificationManager.IMPORTANCE_LOW).apply {
-            description = "Polls public IP at your chosen interval to monitor VPN/Orbot status"
-            setShowBadge(false)
-        }
-        getSystemService(NotificationManager::class.java)?.createNotificationChannel(channel)
+    private fun createNotificationChannels() {
+        val mgr = getSystemService(NotificationManager::class.java) ?: return
+        mgr.createNotificationChannel(
+            NotificationChannel(CHANNEL_ID, "ExitPulse Service", NotificationManager.IMPORTANCE_LOW).apply {
+                description = "Polls public IP at your chosen interval"
+                setShowBadge(false)
+            }
+        )
+        mgr.createNotificationChannel(
+            NotificationChannel(ALERT_CHANNEL_ID, "VPN / Tor Drop Alerts", NotificationManager.IMPORTANCE_HIGH).apply {
+                description = "High-priority alert when VPN or Tor disconnects"
+            }
+        )
+    }
+
+    private fun fireLeakAlertNotification() {
+        val openIntent = PendingIntent.getActivity(
+            this, 0, Intent(this, MainActivity::class.java),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val alert = NotificationCompat.Builder(this, ALERT_CHANNEL_ID)
+            .setContentTitle("VPN / Tor Disconnected")
+            .setContentText("Your tunnel dropped. Traffic may be exposed to your ISP.")
+            .setSmallIcon(R.drawable.ic_refresh)
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setAutoCancel(true)
+            .setContentIntent(openIntent)
+            .build()
+        getSystemService(NotificationManager::class.java)?.notify(ALERT_NOTIFICATION_ID, alert)
+    }
+
+    private fun clearLeakAlertNotification() {
+        getSystemService(NotificationManager::class.java)?.cancel(ALERT_NOTIFICATION_ID)
     }
 
     private fun buildNotification(contentText: String): Notification {
@@ -123,7 +201,7 @@ class IpMonitorService : Service() {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
         return NotificationCompat.Builder(this, CHANNEL_ID)
-            .setContentTitle("Public ExitPulse")
+            .setContentTitle("ExitPulse")
             .setContentText(contentText)
             .setSmallIcon(R.drawable.ic_refresh)
             .setOngoing(true)
@@ -138,9 +216,9 @@ class IpMonitorService : Service() {
     }
 
     override fun onDestroy() {
-        if (callbackRegistered) {
-            runCatching { getSystemService(ConnectivityManager::class.java)?.unregisterNetworkCallback(networkCallback) }
-        }
+        val cm = getSystemService(ConnectivityManager::class.java)
+        if (defaultCallbackRegistered) runCatching { cm?.unregisterNetworkCallback(defaultCallback) }
+        if (vpnCallbackRegistered) runCatching { cm?.unregisterNetworkCallback(vpnCallback) }
         _isRunning.value = false
         networkChangeJob?.cancel()
         pollingJob?.cancel()
@@ -150,12 +228,17 @@ class IpMonitorService : Service() {
 
     companion object {
         private const val CHANNEL_ID = "ip_monitor_channel"
+        private const val ALERT_CHANNEL_ID = "ip_alert_channel"
         private const val NOTIFICATION_ID = 1001
+        private const val ALERT_NOTIFICATION_ID = 1002
         const val ACTION_STOP = "com.example.ipmonitor.ACTION_STOP"
         const val ACTION_RESTART_POLLING = "com.example.ipmonitor.ACTION_RESTART_POLLING"
 
         private val _isRunning = MutableStateFlow(false)
         val isRunning = _isRunning.asStateFlow()
+
+        private val _vpnActive = MutableStateFlow(false)
+        val vpnActive = _vpnActive.asStateFlow()
 
         private val _lastStatus = MutableStateFlow("Tap Refresh Now or Start Monitor")
         val lastStatus = _lastStatus.asStateFlow()

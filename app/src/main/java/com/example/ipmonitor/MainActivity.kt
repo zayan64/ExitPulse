@@ -15,6 +15,7 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -45,8 +46,10 @@ private fun MonitorControlScreen() {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val isRunning by IpMonitorService.isRunning.collectAsState()
+    val vpnActive by IpMonitorService.vpnActive.collectAsState()
     val lastStatus by IpMonitorService.lastStatus.collectAsState()
     var selectedMs by remember { mutableLongStateOf(MonitorPrefs.getIntervalMs(context)) }
+    var leakAlerts by remember { mutableStateOf(MonitorPrefs.isLeakAlertEnabled(context)) }
     var isRefreshing by remember { mutableStateOf(false) }
     var errorMsg by remember { mutableStateOf<String?>(null) }
 
@@ -62,7 +65,7 @@ private fun MonitorControlScreen() {
     Scaffold(modifier = Modifier.fillMaxSize()) { pad ->
         Column(
             modifier = Modifier.fillMaxSize().padding(pad).padding(20.dp),
-            verticalArrangement = Arrangement.spacedBy(20.dp)
+            verticalArrangement = Arrangement.spacedBy(18.dp)
         ) {
             Column {
                 Text("ExitPulse", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
@@ -73,14 +76,39 @@ private fun MonitorControlScreen() {
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
             ) {
                 Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(
-                        if (isRunning) "Monitor Active" else "Monitor Stopped",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = if (isRunning) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text(
+                            if (isRunning) "Monitor Active" else "Monitor Stopped",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = if (isRunning) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Text(
+                            if (vpnActive) "VPN Tunnel Up" else "No VPN Tunnel",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = if (vpnActive) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.error
+                        )
+                    }
                     Text(lastStatus, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
                     errorMsg?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
                 }
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("VPN / Tor Drop Alerts", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                    Text("Warn & turn widget red on disconnect", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                Switch(
+                    checked = leakAlerts,
+                    onCheckedChange = {
+                        leakAlerts = it
+                        MonitorPrefs.setLeakAlertEnabled(context, it)
+                        if (!it) scope.launch { IpInfoFetcher.markWidgetLeakAlert(context, false) }
+                    }
+                )
             }
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("Refresh Interval", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
@@ -124,9 +152,12 @@ private fun MonitorControlScreen() {
                     onClick = {
                         scope.launch {
                             isRefreshing = true
-                            val res = IpInfoFetcher.fetchAndUpdateWidgets(context)
+                            val res = IpInfoFetcher.fetchAndUpdateWidgets(context, leakAlert = false)
                             IpMonitorService.updateManualStatus(res.fold(
-                                onSuccess = { "${it.ip} (${it.place}, ${it.country}) • ${it.updatedAt}" },
+                                onSuccess = {
+                                    val v6 = if (it.ipv6 != null) " • IPv6: ${it.ipv6}" else ""
+                                    "${it.ip} (${it.place}, ${it.country})$v6 • ${it.updatedAt}"
+                                },
                                 onFailure = { "Error: ${it.message ?: "Offline"}" }
                             ))
                             isRefreshing = false

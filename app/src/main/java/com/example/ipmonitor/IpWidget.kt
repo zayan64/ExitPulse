@@ -57,97 +57,102 @@ private fun IpWidgetContent() {
     val place = prefs[IpWidgetKeys.LOCATION] ?: "Waiting..."
     val country = prefs[IpWidgetKeys.COUNTRY] ?: ""
     val updatedAt = prefs[IpWidgetKeys.UPDATED_AT] ?: "--:--:--"
+    val leakAlert = prefs[IpWidgetKeys.LEAK_ALERT] ?: false
+
+    val bg = if (leakAlert) GlanceTheme.colors.errorContainer else GlanceTheme.colors.surface
+    val fg = if (leakAlert) GlanceTheme.colors.onErrorContainer else GlanceTheme.colors.onSurface
+    val sub = if (leakAlert) GlanceTheme.colors.onErrorContainer else GlanceTheme.colors.onSurfaceVariant
+    val accent = if (leakAlert) GlanceTheme.colors.error else GlanceTheme.colors.primary
+    val onAccent = if (leakAlert) GlanceTheme.colors.onError else GlanceTheme.colors.onPrimary
+
     val size = LocalSize.current
     val isNarrow = size.width < 105.dp
     val isTall = size.height >= 90.dp
-
-    val locationLine = if (country.isBlank() || place.equals(country, ignoreCase = true)) {
-        place
-    } else {
-        "$place, $country"
-    }
+    val timeLabel = if (leakAlert) "VPN DROPPED • $updatedAt" else "Updated $updatedAt"
+    val locationLine = if (country.isBlank() || place.equals(country, true)) place else "$place, $country"
 
     if (isNarrow) {
         Column(
-            modifier = GlanceModifier.fillMaxSize().background(GlanceTheme.colors.surface)
-                .cornerRadius(16.dp).clickable(actionStartActivity<MainActivity>()).padding(8.dp),
+            modifier = GlanceModifier.fillMaxSize().background(bg).cornerRadius(16.dp)
+                .clickable(actionStartActivity<MainActivity>()).padding(8.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            Text(ip, maxLines = 1, style = TextStyle(color = GlanceTheme.colors.onSurface, fontSize = 11.sp, fontWeight = FontWeight.Bold))
+            Text(ip, maxLines = 1, style = TextStyle(color = fg, fontSize = 11.sp, fontWeight = FontWeight.Bold))
             Spacer(modifier = GlanceModifier.height(2.dp))
-            Text(place, maxLines = 1, style = TextStyle(color = GlanceTheme.colors.onSurfaceVariant, fontSize = 10.sp))
-            if (country.isNotBlank() && !place.equals(country, ignoreCase = true)) {
-                Text(country, maxLines = 1, style = TextStyle(color = GlanceTheme.colors.onSurfaceVariant, fontSize = 10.sp))
+            Text(place, maxLines = 1, style = TextStyle(color = sub, fontSize = 10.sp))
+            if (country.isNotBlank() && !place.equals(country, true)) {
+                Text(country, maxLines = 1, style = TextStyle(color = sub, fontSize = 10.sp))
             }
-            Text(updatedAt, maxLines = 1, style = TextStyle(color = GlanceTheme.colors.onSurfaceVariant, fontSize = 10.sp))
+            Text(if (leakAlert) "VPN OFF" else updatedAt, maxLines = 1, style = TextStyle(color = accent, fontSize = 10.sp))
             Spacer(modifier = GlanceModifier.height(6.dp))
-            RefreshButton(28)
+            RefreshButton(28, accent, onAccent)
         }
     } else if (isTall) {
         Column(
-            modifier = GlanceModifier.fillMaxSize().background(GlanceTheme.colors.surface)
-                .cornerRadius(16.dp).clickable(actionStartActivity<MainActivity>()).padding(12.dp),
+            modifier = GlanceModifier.fillMaxSize().background(bg).cornerRadius(16.dp)
+                .clickable(actionStartActivity<MainActivity>()).padding(12.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Row(modifier = GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    ip, maxLines = 1,
-                    modifier = GlanceModifier.defaultWeight(),
-                    style = TextStyle(color = GlanceTheme.colors.onSurface, fontSize = 15.sp, fontWeight = FontWeight.Bold)
-                )
+                Text(ip, maxLines = 1, modifier = GlanceModifier.defaultWeight(),
+                    style = TextStyle(color = fg, fontSize = 15.sp, fontWeight = FontWeight.Bold))
                 Spacer(modifier = GlanceModifier.width(8.dp))
-                RefreshButton(34)
+                RefreshButton(34, accent, onAccent)
             }
             Spacer(modifier = GlanceModifier.height(6.dp))
-            Text(place, maxLines = 1, style = TextStyle(color = GlanceTheme.colors.onSurfaceVariant, fontSize = 12.sp))
-            if (country.isNotBlank() && !place.equals(country, ignoreCase = true)) {
-                Text(country, maxLines = 1, style = TextStyle(color = GlanceTheme.colors.onSurfaceVariant, fontSize = 12.sp))
+            Text(place, maxLines = 1, style = TextStyle(color = sub, fontSize = 12.sp))
+            if (country.isNotBlank() && !place.equals(country, true)) {
+                Text(country, maxLines = 1, style = TextStyle(color = sub, fontSize = 12.sp))
             }
             Spacer(modifier = GlanceModifier.height(4.dp))
-            Text("Updated $updatedAt", maxLines = 1, style = TextStyle(color = GlanceTheme.colors.primary, fontSize = 11.sp))
+            Text(timeLabel, maxLines = 1, style = TextStyle(color = accent, fontSize = 11.sp, fontWeight = FontWeight.Medium))
         }
     } else {
         Row(
-            modifier = GlanceModifier.fillMaxSize().background(GlanceTheme.colors.surface)
-                .cornerRadius(16.dp).clickable(actionStartActivity<MainActivity>())
-                .padding(horizontal = 12.dp, vertical = 8.dp),
+            modifier = GlanceModifier.fillMaxSize().background(bg).cornerRadius(16.dp)
+                .clickable(actionStartActivity<MainActivity>()).padding(horizontal = 12.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Column(modifier = GlanceModifier.defaultWeight(), verticalAlignment = Alignment.CenterVertically) {
-                Text(ip, maxLines = 1, style = TextStyle(color = GlanceTheme.colors.onSurface, fontSize = 14.sp, fontWeight = FontWeight.Bold))
+                Text(ip, maxLines = 1, style = TextStyle(color = fg, fontSize = 14.sp, fontWeight = FontWeight.Bold))
                 Spacer(modifier = GlanceModifier.height(2.dp))
-                Text(locationLine, maxLines = 1, style = TextStyle(color = GlanceTheme.colors.onSurfaceVariant, fontSize = 11.sp))
-                Text(updatedAt, maxLines = 1, style = TextStyle(color = GlanceTheme.colors.onSurfaceVariant, fontSize = 11.sp))
+                Text(locationLine, maxLines = 1, style = TextStyle(color = sub, fontSize = 11.sp))
+                Text(if (leakAlert) "VPN DROPPED • $updatedAt" else updatedAt, maxLines = 1, style = TextStyle(color = accent, fontSize = 11.sp))
             }
             Spacer(modifier = GlanceModifier.width(8.dp))
-            RefreshButton(34)
+            RefreshButton(34, accent, onAccent)
         }
     }
 }
 
 @Composable
-private fun RefreshButton(sizeDp: Int) {
+private fun RefreshButton(sizeDp: Int, bg: androidx.glance.unit.ColorProvider, tint: androidx.glance.unit.ColorProvider) {
     Box(
-        modifier = GlanceModifier.size(sizeDp.dp).background(GlanceTheme.colors.primary)
-            .cornerRadius((sizeDp / 2).dp).clickable(actionRunCallback<RefreshAction>()),
+        modifier = GlanceModifier.size(sizeDp.dp).background(bg).cornerRadius((sizeDp / 2).dp)
+            .clickable(actionRunCallback<RefreshAction>()),
         contentAlignment = Alignment.Center
     ) {
         Image(
             provider = ImageProvider(R.drawable.ic_refresh),
             contentDescription = "Refresh IP",
             modifier = GlanceModifier.size((sizeDp / 2 + 1).dp),
-            colorFilter = ColorFilter.tint(GlanceTheme.colors.onPrimary)
+            colorFilter = ColorFilter.tint(tint)
         )
     }
 }
 
 class RefreshAction : ActionCallback {
     override suspend fun onAction(context: Context, glanceId: GlanceId, parameters: ActionParameters) {
-        IpInfoFetcher.fetchAndUpdateWidgets(context)
+        IpInfoFetcher.fetchAndUpdateWidgets(context, leakAlert = false)
     }
 }
 
 class IpWidgetReceiver : GlanceAppWidgetReceiver() {
     override val glanceAppWidget: GlanceAppWidget = IpWidget()
+
+    override fun onDisabled(context: Context) {
+        super.onDisabled(context)
+        IpMonitorService.stop(context)
+    }
 }
