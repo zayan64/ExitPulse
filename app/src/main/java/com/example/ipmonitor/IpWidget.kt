@@ -62,13 +62,17 @@ private fun IpWidgetContent() {
             )
             Spacer(modifier = GlanceModifier.height(2.dp))
             Text(
-                text = "$location • $updatedAt", maxLines = 1,
+                text = location, maxLines = 1,
+                style = TextStyle(color = GlanceTheme.colors.onSurfaceVariant, fontSize = 11.sp)
+            )
+            Text(
+                text = updatedAt, maxLines = 1,
                 style = TextStyle(color = GlanceTheme.colors.onSurfaceVariant, fontSize = 11.sp)
             )
         }
         Spacer(modifier = GlanceModifier.width(8.dp))
         Box(
-            modifier = GlanceModifier.size(34.dp).background(GlanceTheme.colors.primaryContainer)
+            modifier = GlanceModifier.size(34.dp).background(GlanceTheme.colors.primary)
                 .cornerRadius(17.dp).clickable(actionRunCallback<RefreshAction>()),
             contentAlignment = Alignment.Center
         ) {
@@ -76,7 +80,7 @@ private fun IpWidgetContent() {
                 provider = ImageProvider(R.drawable.ic_refresh),
                 contentDescription = "Refresh IP",
                 modifier = GlanceModifier.size(18.dp),
-                colorFilter = ColorFilter.tint(GlanceTheme.colors.onPrimaryContainer)
+                colorFilter = ColorFilter.tint(GlanceTheme.colors.onPrimary)
             )
         }
     }

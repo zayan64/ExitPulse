@@ -122,7 +122,7 @@ object IpInfoFetcher {
                 throw IllegalStateException("Invalid IP")
             }
 
-            val city = json.optString("city", "").trim().ifBlank { "Tor / Unknown" }
+            val city = json.optString("city", "").trim().ifBlank { "Unknown" }
             val country = json.optString("country_code", "").trim()
                 .ifBlank { json.optString("country", "--").trim().ifBlank { "--" } }
 
