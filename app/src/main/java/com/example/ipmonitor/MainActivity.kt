@@ -126,7 +126,7 @@ private fun MonitorControlScreen() {
                             isRefreshing = true
                             val res = IpInfoFetcher.fetchAndUpdateWidgets(context)
                             IpMonitorService.updateManualStatus(res.fold(
-                                onSuccess = { "${it.ip} (${it.city}, ${it.country}) • ${it.updatedAt}" },
+                                onSuccess = { "${it.ip} (${it.place}, ${it.country}) • ${it.updatedAt}" },
                                 onFailure = { "Error: ${it.message ?: "Offline"}" }
                             ))
                             isRefreshing = false
