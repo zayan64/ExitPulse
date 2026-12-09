@@ -12,6 +12,7 @@ import androidx.glance.GlanceTheme
 import androidx.glance.Image
 import androidx.glance.ImageProvider
 import androidx.glance.action.ActionParameters
+import androidx.glance.action.actionStartActivity
 import androidx.glance.action.clickable
 import androidx.glance.appwidget.GlanceAppWidget
 import androidx.glance.appwidget.GlanceAppWidgetReceiver
@@ -27,6 +28,7 @@ import androidx.glance.layout.Column
 import androidx.glance.layout.Row
 import androidx.glance.layout.Spacer
 import androidx.glance.layout.fillMaxSize
+import androidx.glance.layout.height
 import androidx.glance.layout.padding
 import androidx.glance.layout.size
 import androidx.glance.layout.width
@@ -35,13 +37,8 @@ import androidx.glance.text.Text
 import androidx.glance.text.TextStyle
 
 class IpWidget : GlanceAppWidget() {
-
     override suspend fun provideGlance(context: Context, id: GlanceId) {
-        provideContent {
-            GlanceTheme {
-                IpWidgetContent()
-            }
-        }
+        provideContent { GlanceTheme { IpWidgetContent() } }
     }
 }
 
@@ -50,47 +47,29 @@ private fun IpWidgetContent() {
     val prefs = currentState<Preferences>()
     val ip = prefs[IpWidgetKeys.IP] ?: "Tap refresh"
     val location = prefs[IpWidgetKeys.LOCATION] ?: "Waiting..."
-    val updatedAt = prefs[IpWidgetKeys.UPDATED_AT] ?: "--:--"
+    val updatedAt = prefs[IpWidgetKeys.UPDATED_AT] ?: "--:--:--"
 
     Row(
-        modifier = GlanceModifier
-            .fillMaxSize()
-            .background(GlanceTheme.colors.surface)
-            .cornerRadius(16.dp)
+        modifier = GlanceModifier.fillMaxSize().background(GlanceTheme.colors.surface)
+            .cornerRadius(16.dp).clickable(actionStartActivity<MainActivity>())
             .padding(horizontal = 12.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Column(
-            modifier = GlanceModifier.defaultWeight(),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
+        Column(modifier = GlanceModifier.defaultWeight(), verticalAlignment = Alignment.CenterVertically) {
             Text(
-                text = ip,
-                maxLines = 1,
-                style = TextStyle(
-                    color = GlanceTheme.colors.onSurface,
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.Bold
-                )
+                text = ip, maxLines = 1,
+                style = TextStyle(color = GlanceTheme.colors.onSurface, fontSize = 14.sp, fontWeight = FontWeight.Bold)
             )
+            Spacer(modifier = GlanceModifier.height(2.dp))
             Text(
-                text = "$location • $updatedAt",
-                maxLines = 1,
-                style = TextStyle(
-                    color = GlanceTheme.colors.onSurfaceVariant,
-                    fontSize = 11.sp
-                )
+                text = "$location • $updatedAt", maxLines = 1,
+                style = TextStyle(color = GlanceTheme.colors.onSurfaceVariant, fontSize = 11.sp)
             )
         }
-
         Spacer(modifier = GlanceModifier.width(8.dp))
-
         Box(
-            modifier = GlanceModifier
-                .size(32.dp)
-                .background(GlanceTheme.colors.primaryContainer)
-                .cornerRadius(16.dp)
-                .clickable(actionRunCallback<RefreshAction>()),
+            modifier = GlanceModifier.size(34.dp).background(GlanceTheme.colors.primaryContainer)
+                .cornerRadius(17.dp).clickable(actionRunCallback<RefreshAction>()),
             contentAlignment = Alignment.Center
         ) {
             Image(
@@ -104,11 +83,7 @@ private fun IpWidgetContent() {
 }
 
 class RefreshAction : ActionCallback {
-    override suspend fun onAction(
-        context: Context,
-        glanceId: GlanceId,
-        parameters: ActionParameters
-    ) {
+    override suspend fun onAction(context: Context, glanceId: GlanceId, parameters: ActionParameters) {
         IpInfoFetcher.fetchAndUpdateWidgets(context)
     }
 }
