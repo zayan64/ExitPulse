@@ -106,7 +106,7 @@ class IpMonitorService : Service() {
     }
 
     private fun createNotificationChannel() {
-        val channel = NotificationChannel(CHANNEL_ID, "IP Monitor Service", NotificationManager.IMPORTANCE_LOW).apply {
+        val channel = NotificationChannel(CHANNEL_ID, "ExitPulse Service", NotificationManager.IMPORTANCE_LOW).apply {
             description = "Polls public IP at your chosen interval to monitor VPN/Orbot status"
             setShowBadge(false)
         }
@@ -123,7 +123,7 @@ class IpMonitorService : Service() {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
         return NotificationCompat.Builder(this, CHANNEL_ID)
-            .setContentTitle("Public IP Monitor")
+            .setContentTitle("Public ExitPulse")
             .setContentText(contentText)
             .setSmallIcon(R.drawable.ic_refresh)
             .setOngoing(true)

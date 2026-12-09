@@ -12,5 +12,5 @@ dependencyResolutionManagement {
         mavenCentral()
     }
 }
-rootProject.name = "IPMonitor"
+rootProject.name = "ExitPulse"
 include(":app")

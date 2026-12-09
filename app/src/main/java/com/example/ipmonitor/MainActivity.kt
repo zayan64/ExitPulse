@@ -65,7 +65,7 @@ private fun MonitorControlScreen() {
             verticalArrangement = Arrangement.spacedBy(20.dp)
         ) {
             Column {
-                Text("IP Monitor", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+                Text("ExitPulse", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
                 Text("VPN & Orbot connection watchdog", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             Card(

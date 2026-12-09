@@ -1,4 +1,4 @@
-# IP Monitor
+# ExitPulse
 
 A lightweight, ad-free Android home screen widget built with **Jetpack Glance** and **Material You** for monitoring your active VPN or Tor (Orbot) connection.
 
