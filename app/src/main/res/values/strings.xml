@@ -1,0 +1,4 @@
+<resources>
+    <string name="app_name">IP Monitor</string>
+    <string name="widget_description">Displays public IP, city, and country</string>
+</resources>
