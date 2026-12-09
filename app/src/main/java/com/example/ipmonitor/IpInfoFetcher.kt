@@ -28,40 +28,58 @@ object IpWidgetKeys {
 
 object IpInfoFetcher {
 
-    suspend fun fetchAndUpdateWidgets(context: Context): Result<IpInfo> = withContext(Dispatchers.IO) {
-        runCatching {
-            val url = URL("https://ipinfo.io/json")
-            val connection = (url.openConnection() as HttpURLConnection).apply {
-                requestMethod = "GET"
-                connectTimeout = 10_000
-                readTimeout = 10_000
-                setRequestProperty("Accept", "application/json")
-            }
+    private val endpoints = listOf(
+        "https://ipinfo.io/json",
+        "https://get.geojs.io/v1/ip/geo.json",
+        "https://ipwho.is/",
+        "https://api.ipify.org?format=json"
+    )
 
-            try {
-                val code = connection.responseCode
-                if (code != HttpURLConnection.HTTP_OK) {
-                    error("HTTP $code")
+    suspend fun fetchAndUpdateWidgets(context: Context): Result<IpInfo> = withContext(Dispatchers.IO) {
+        val time = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date())
+        var lastError: Throwable = IllegalStateException("All endpoints failed")
+
+        for (endpoint in endpoints) {
+            val attempt = runCatching {
+                val connection = (URL(endpoint).openConnection() as HttpURLConnection).apply {
+                    requestMethod = "GET"
+                    connectTimeout = 12_000
+                    readTimeout = 12_000
+                    setRequestProperty("Accept", "application/json")
+                    setRequestProperty("User-Agent", "curl/8.5.0")
                 }
 
-                val body = connection.inputStream.bufferedReader().use { it.readText() }
-                val json = JSONObject(body)
+                try {
+                    val code = connection.responseCode
+                    if (code != HttpURLConnection.HTTP_OK) {
+                        error("HTTP $code")
+                    }
 
-                val ip = json.optString("ip", "Unknown")
-                val city = json.optString("city", "").ifBlank { "Unknown" }
-                val country = json.optString("country", "").ifBlank { "--" }
-                val time = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date())
+                    val body = connection.inputStream.bufferedReader().use { it.readText() }
+                    val json = JSONObject(body)
 
-                IpInfo(ip = ip, city = city, country = country, updatedAt = time)
-            } finally {
-                connection.disconnect()
+                    val ip = json.optString("ip", "").ifBlank { error("Missing IP") }
+                    val city = json.optString("city", "").ifBlank { "Tor / Unknown" }
+                    val country = json.optString("country_code", "")
+                        .ifBlank { json.optString("country", "--") }
+
+                    IpInfo(ip = ip, city = city, country = country, updatedAt = time)
+                } finally {
+                    connection.disconnect()
+                }
             }
-        }.onSuccess { info ->
-            saveToWidgets(context, info.ip, "${info.city}, ${info.country}", info.updatedAt)
-        }.onFailure { err ->
-            val time = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date())
-            saveToWidgets(context, "Offline / Error", err.localizedMessage ?: "Failed", time)
+
+            if (attempt.isSuccess) {
+                val info = attempt.getOrThrow()
+                saveToWidgets(context, info.ip, "${info.city}, ${info.country}", info.updatedAt)
+                return@withContext attempt
+            } else {
+                lastError = attempt.exceptionOrNull() ?: lastError
+            }
         }
+
+        saveToWidgets(context, "Offline / Error", lastError.localizedMessage ?: "Failed", time)
+        Result.failure(lastError)
     }
 
     private suspend fun saveToWidgets(
