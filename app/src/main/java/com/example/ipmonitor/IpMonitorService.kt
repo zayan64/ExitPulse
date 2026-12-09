@@ -8,6 +8,8 @@ import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
+import android.net.ConnectivityManager
+import android.net.Network
 import android.os.Build
 import android.os.IBinder
 import androidx.core.app.NotificationCompat
@@ -27,12 +29,36 @@ class IpMonitorService : Service() {
 
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var pollingJob: Job? = null
+    private var networkChangeJob: Job? = null
+    private var callbackRegistered = false
+
+    private val networkCallback = object : ConnectivityManager.NetworkCallback() {
+        override fun onAvailable(network: Network) = scheduleImmediateCheck()
+        override fun onLost(network: Network) = scheduleImmediateCheck()
+    }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onCreate() {
         super.onCreate()
         createNotificationChannel()
+        registerNetworkWatcher()
+    }
+
+    private fun registerNetworkWatcher() {
+        runCatching {
+            val cm = getSystemService(ConnectivityManager::class.java)
+            cm?.registerDefaultNetworkCallback(networkCallback)
+            callbackRegistered = true
+        }
+    }
+
+    private fun scheduleImmediateCheck() {
+        networkChangeJob?.cancel()
+        networkChangeJob = serviceScope.launch {
+            delay(1_500L)
+            startPolling(forceRestart = true)
+        }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -44,11 +70,7 @@ class IpMonitorService : Service() {
         val notification = buildNotification("Checking public IP...")
         val started = runCatching {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                startForeground(
-                    NOTIFICATION_ID,
-                    notification,
-                    ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
-                )
+                startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
             } else {
                 startForeground(NOTIFICATION_ID, notification)
             }
@@ -61,8 +83,7 @@ class IpMonitorService : Service() {
         }
 
         _isRunning.value = true
-        val restart = intent?.action == ACTION_RESTART_POLLING
-        startPolling(forceRestart = restart)
+        startPolling(forceRestart = intent?.action == ACTION_RESTART_POLLING)
         return START_STICKY
     }
 
@@ -74,7 +95,7 @@ class IpMonitorService : Service() {
                 val intervalMs = MonitorPrefs.getIntervalMs(applicationContext)
                 val result = IpInfoFetcher.fetchAndUpdateWidgets(applicationContext)
                 val statusText = result.fold(
-                    onSuccess = { "${it.ip} (${it.city}, ${it.country}) • ${it.updatedAt}" },
+                    onSuccess = { "${it.ip} (${it.place}, ${it.country}) • ${it.updatedAt}" },
                     onFailure = { "Error: ${it.message ?: "Offline"}" }
                 )
                 _lastStatus.value = statusText
@@ -85,11 +106,7 @@ class IpMonitorService : Service() {
     }
 
     private fun createNotificationChannel() {
-        val channel = NotificationChannel(
-            CHANNEL_ID,
-            "IP Monitor Service",
-            NotificationManager.IMPORTANCE_LOW
-        ).apply {
+        val channel = NotificationChannel(CHANNEL_ID, "IP Monitor Service", NotificationManager.IMPORTANCE_LOW).apply {
             description = "Polls public IP at your chosen interval to monitor VPN/Orbot status"
             setShowBadge(false)
         }
@@ -97,40 +114,35 @@ class IpMonitorService : Service() {
     }
 
     private fun buildNotification(contentText: String): Notification {
-        val openAppIntent = PendingIntent.getActivity(
-            this,
-            0,
-            Intent(this, MainActivity::class.java),
+        val openIntent = PendingIntent.getActivity(
+            this, 0, Intent(this, MainActivity::class.java),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
-
         val stopIntent = PendingIntent.getService(
-            this,
-            1,
-            Intent(this, IpMonitorService::class.java).apply { action = ACTION_STOP },
+            this, 1, Intent(this, IpMonitorService::class.java).apply { action = ACTION_STOP },
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
-
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setContentTitle("Public IP Monitor")
             .setContentText(contentText)
             .setSmallIcon(R.drawable.ic_refresh)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
-            .setContentIntent(openAppIntent)
+            .setContentIntent(openIntent)
             .addAction(0, "Stop", stopIntent)
             .build()
     }
 
     private fun updateNotification(contentText: String) {
-        getSystemService(NotificationManager::class.java)?.notify(
-            NOTIFICATION_ID,
-            buildNotification(contentText)
-        )
+        getSystemService(NotificationManager::class.java)?.notify(NOTIFICATION_ID, buildNotification(contentText))
     }
 
     override fun onDestroy() {
+        if (callbackRegistered) {
+            runCatching { getSystemService(ConnectivityManager::class.java)?.unregisterNetworkCallback(networkCallback) }
+        }
         _isRunning.value = false
+        networkChangeJob?.cancel()
         pollingJob?.cancel()
         serviceScope.cancel()
         super.onDestroy()
@@ -149,31 +161,25 @@ class IpMonitorService : Service() {
         val lastStatus = _lastStatus.asStateFlow()
 
         fun start(context: Context): Boolean = runCatching {
-            val intent = Intent(context.applicationContext, IpMonitorService::class.java)
-            ContextCompat.startForegroundService(context.applicationContext, intent)
+            ContextCompat.startForegroundService(context.applicationContext, Intent(context.applicationContext, IpMonitorService::class.java))
         }.isSuccess
 
         fun restartIfRunning(context: Context) {
             if (_isRunning.value) {
                 runCatching {
-                    val intent = Intent(context.applicationContext, IpMonitorService::class.java).apply {
-                        action = ACTION_RESTART_POLLING
-                    }
-                    ContextCompat.startForegroundService(context.applicationContext, intent)
+                    ContextCompat.startForegroundService(
+                        context.applicationContext,
+                        Intent(context.applicationContext, IpMonitorService::class.java).apply { action = ACTION_RESTART_POLLING }
+                    )
                 }
             }
         }
 
         fun stop(context: Context) {
-            runCatching {
-                val intent = Intent(context.applicationContext, IpMonitorService::class.java)
-                context.applicationContext.stopService(intent)
-            }
+            runCatching { context.applicationContext.stopService(Intent(context.applicationContext, IpMonitorService::class.java)) }
             _isRunning.value = false
         }
 
-        fun updateManualStatus(text: String) {
-            _lastStatus.value = text
-        }
+        fun updateManualStatus(text: String) { _lastStatus.value = text }
     }
 }

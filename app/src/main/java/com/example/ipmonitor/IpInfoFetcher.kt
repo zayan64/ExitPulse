@@ -17,7 +17,7 @@ import java.util.Locale
 
 data class IpInfo(
     val ip: String,
-    val city: String,
+    val place: String,
     val country: String,
     val updatedAt: String
 )
@@ -25,6 +25,7 @@ data class IpInfo(
 object IpWidgetKeys {
     val IP = stringPreferencesKey("ip")
     val LOCATION = stringPreferencesKey("location")
+    val COUNTRY = stringPreferencesKey("country")
     val UPDATED_AT = stringPreferencesKey("updated_at")
 }
 
@@ -34,72 +35,58 @@ object MonitorPrefs {
     const val DEFAULT_INTERVAL_MS = 2 * 60 * 1000L
 
     val INTERVAL_OPTIONS = listOf(
-        5_000L to "5 sec",
-        10_000L to "10 sec",
-        30_000L to "30 sec",
-        60_000L to "1 min",
-        120_000L to "2 min",
-        300_000L to "5 min",
-        600_000L to "10 min",
-        1_200_000L to "20 min"
+        5_000L to "5 sec", 10_000L to "10 sec", 30_000L to "30 sec", 60_000L to "1 min",
+        120_000L to "2 min", 300_000L to "5 min", 600_000L to "10 min", 1_200_000L to "20 min"
     )
 
     fun getIntervalMs(context: Context): Long =
-        context.applicationContext
-            .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             .getLong(KEY_INTERVAL_MS, DEFAULT_INTERVAL_MS)
 
     fun setIntervalMs(context: Context, intervalMs: Long) {
-        context.applicationContext
-            .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            .edit()
-            .putLong(KEY_INTERVAL_MS, intervalMs)
-            .apply()
+        context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit().putLong(KEY_INTERVAL_MS, intervalMs).apply()
     }
 }
 
 object IpInfoFetcher {
-
     private val fetchMutex = Mutex()
+    @Volatile private var preferredIndex = 0
 
     private val endpoints = listOf(
         "https://ipinfo.io/json",
-        "https://get.geojs.io/v1/ip/geo.json",
         "https://ipwho.is/",
+        "https://get.geojs.io/v1/ip/geo.json",
         "https://api.ipify.org?format=json"
     )
 
-    suspend fun fetchAndUpdateWidgets(context: Context): Result<IpInfo> =
-        fetchMutex.withLock {
-            withContext(Dispatchers.IO) {
-                val appContext = context.applicationContext
-                val time = SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(Date())
-                var lastError: Throwable = IllegalStateException("No connection")
+    suspend fun fetchAndUpdateWidgets(context: Context): Result<IpInfo> = fetchMutex.withLock {
+        withContext(Dispatchers.IO) {
+            val appContext = context.applicationContext
+            val time = SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(Date())
+            var lastError: Throwable = IllegalStateException("No connection")
 
-                for (endpoint in endpoints) {
-                    val attempt = fetchFromEndpoint(endpoint, time)
-                    if (attempt.isSuccess) {
-                        val info = attempt.getOrThrow()
-                        saveToWidgets(
-                            appContext,
-                            info.ip,
-                            "${info.city}, ${info.country}",
-                            info.updatedAt
-                        )
-                        return@withContext attempt
-                    } else {
-                        lastError = attempt.exceptionOrNull() ?: lastError
-                    }
+            val order = endpoints.indices.sortedBy { if (it == preferredIndex) -1 else it }
+            for (idx in order) {
+                val attempt = fetchFromEndpoint(endpoints[idx], time)
+                if (attempt.isSuccess) {
+                    preferredIndex = idx
+                    val info = attempt.getOrThrow()
+                    saveToWidgets(appContext, info.ip, info.place, info.country, info.updatedAt)
+                    return@withContext attempt
+                } else {
+                    lastError = attempt.exceptionOrNull() ?: lastError
                 }
-
-                val shortErr = (lastError.message ?: "Offline").take(28)
-                saveToWidgets(appContext, "Offline / Error", shortErr, time)
-                Result.failure(lastError)
             }
+            preferredIndex = 0
+            val shortErr = (lastError.message ?: "Offline").take(28)
+            saveToWidgets(appContext, "Offline / Error", shortErr, "Disconnected", time)
+            Result.failure(lastError)
         }
+    }
 
     private fun fetchFromEndpoint(endpoint: String, time: String): Result<IpInfo> = runCatching {
-        val connection = (URL(endpoint).openConnection() as HttpURLConnection).apply {
+        val conn = (URL(endpoint).openConnection() as HttpURLConnection).apply {
             requestMethod = "GET"
             connectTimeout = 8_000
             readTimeout = 8_000
@@ -107,49 +94,49 @@ object IpInfoFetcher {
             setRequestProperty("Accept", "application/json")
             setRequestProperty("User-Agent", "curl/8.5.0")
         }
-
         try {
-            val code = connection.responseCode
-            if (code != HttpURLConnection.HTTP_OK) {
-                throw IllegalStateException("HTTP $code")
+            if (conn.responseCode != HttpURLConnection.HTTP_OK) {
+                throw IllegalStateException("HTTP ${conn.responseCode}")
             }
-
-            val body = connection.inputStream.bufferedReader().use { it.readText() }
-            val json = JSONObject(body)
-
+            val json = JSONObject(conn.inputStream.bufferedReader().use { it.readText() })
             val ip = json.optString("ip", "").trim()
-            if (ip.isBlank() || ip.length > 45) {
-                throw IllegalStateException("Invalid IP")
+            if (ip.isBlank() || ip.length > 45) throw IllegalStateException("Invalid IP")
+
+            val code = json.optString("country_code", "").trim()
+                .ifBlank { json.optString("country", "").trim().takeIf { it.length == 2 } ?: "" }
+            val fullCountry = when {
+                code.length == 2 -> Locale("", code).getDisplayCountry(Locale.ENGLISH).ifBlank { code }
+                json.optString("country", "").trim().length > 2 -> json.optString("country", "").trim()
+                else -> "Unknown Country"
             }
 
-            val city = json.optString("city", "").trim().ifBlank { "Unknown" }
-            val country = json.optString("country_code", "").trim()
-                .ifBlank { json.optString("country", "--").trim().ifBlank { "--" } }
+            val city = json.optString("city", "").trim()
+            val region = json.optString("region", "").trim()
+            val org = json.optString("organization_name", "").trim()
+                .ifBlank { json.optString("org", "").trim() }
+            val place = city.ifBlank { region }.ifBlank { org }.ifBlank { fullCountry }
 
-            IpInfo(ip = ip, city = city, country = country, updatedAt = time)
+            IpInfo(ip = ip, place = place, country = fullCountry, updatedAt = time)
         } finally {
-            connection.disconnect()
+            conn.disconnect()
         }
     }
 
     private suspend fun saveToWidgets(
-        context: Context,
-        ip: String,
-        location: String,
-        updatedAt: String
+        context: Context, ip: String, location: String, country: String, updatedAt: String
     ) {
         runCatching {
             val manager = GlanceAppWidgetManager(context)
-            val glanceIds = manager.getGlanceIds(IpWidget::class.java)
-            if (glanceIds.isEmpty()) return
-
-            glanceIds.forEach { glanceId ->
-                updateAppWidgetState(context, glanceId) { prefs ->
+            val ids = manager.getGlanceIds(IpWidget::class.java)
+            if (ids.isEmpty()) return
+            ids.forEach { id ->
+                updateAppWidgetState(context, id) { prefs ->
                     prefs[IpWidgetKeys.IP] = ip
                     prefs[IpWidgetKeys.LOCATION] = location
+                    prefs[IpWidgetKeys.COUNTRY] = country
                     prefs[IpWidgetKeys.UPDATED_AT] = updatedAt
                 }
-                IpWidget().update(context, glanceId)
+                IpWidget().update(context, id)
             }
         }
     }
