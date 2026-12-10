@@ -22,11 +22,14 @@ jobs:
         with:
           gradle-version: '8.10.2'
       - name: Decode Release Keystore
-        if: ${{ secrets.KEYSTORE_B64 != '' }}
-        run: echo "${{ secrets.KEYSTORE_B64 }}" | base64 -d > app/release.keystore
+        env:
+          KEYSTORE_B64: ${{ secrets.KEYSTORE_B64 }}
+        run: |
+          if [ -n "$KEYSTORE_B64" ]; then
+            echo "$KEYSTORE_B64" | base64 -d > app/release.keystore
+          fi
       - name: Build Release APK
         env:
-          KEYSTORE_FILE: ${{ secrets.KEYSTORE_B64 != '' && 'release.keystore' || '' }}
           KEYSTORE_PASS: ${{ secrets.KEYSTORE_PASS }}
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           KEY_PASS: ${{ secrets.KEY_PASS }}
