@@ -2,11 +2,6 @@ name: Build ExitPulse APK
 
 on:
   push:
-    branches: [ main, master ]
-    paths-ignore:
-      - '*.md'
-      - 'LICENSE'
-      - 'docs/**'
     tags: [ 'v*' ]
   workflow_dispatch:
 
