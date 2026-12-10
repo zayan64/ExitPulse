@@ -21,7 +21,6 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -55,6 +54,7 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import kotlinx.coroutines.launch
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.roundToInt
@@ -62,13 +62,10 @@ import kotlin.math.sin
 
 private object UiThemePrefs {
     private const val PREFS = "ip_monitor_prefs"
-    private const val KEY_METAL = "ui_metal_theme"
-    private const val KEY_DARK = "ui_dark_mode_override"
+    private const val KEY_DARK = "ui_dark_metal"
     private fun sp(c: Context) = c.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-    fun isMetal(c: Context): Boolean = sp(c).getBoolean(KEY_METAL, false)
-    fun setMetal(c: Context, v: Boolean) = sp(c).edit().putBoolean(KEY_METAL, v).apply()
-    fun getDarkOverride(c: Context): Boolean? = if (sp(c).contains(KEY_DARK)) sp(c).getBoolean(KEY_DARK, false) else null
-    fun setDarkOverride(c: Context, v: Boolean) = sp(c).edit().putBoolean(KEY_DARK, v).apply()
+    fun isDark(c: Context): Boolean = sp(c).getBoolean(KEY_DARK, true)
+    fun setDark(c: Context, v: Boolean) = sp(c).edit().putBoolean(KEY_DARK, v).apply()
 }
 
 private data class MetalPalette(
@@ -107,20 +104,15 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         setContent {
             val ctx = LocalContext.current
-            val sysDark = isSystemInDarkTheme()
-            var isMetal by remember { mutableStateOf(UiThemePrefs.isMetal(ctx)) }
-            var isDark by remember { mutableStateOf(UiThemePrefs.getDarkOverride(ctx) ?: sysDark) }
-            val scheme = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                if (isDark) dynamicDarkColorScheme(ctx) else dynamicLightColorScheme(ctx)
-            } else {
-                if (isDark) darkColorScheme() else lightColorScheme()
-            }
+            var isDark by remember { mutableStateOf(UiThemePrefs.isDark(ctx)) }
+            val scheme = if (isDark) darkColorScheme() else lightColorScheme()
             MaterialTheme(colorScheme = scheme) {
                 MonitorControlScreen(
-                    isMetal = isMetal,
                     isDark = isDark,
-                    onToggleMetal = { isMetal = !isMetal; UiThemePrefs.setMetal(ctx, isMetal) },
-                    onToggleDark = { isDark = !isDark; UiThemePrefs.setDarkOverride(ctx, isDark) }
+                    onToggleDark = {
+                        isDark = !isDark
+                        UiThemePrefs.setDark(ctx, isDark)
+                    }
                 )
             }
         }
@@ -128,18 +120,15 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
-private fun SunMoonButton(isDark: Boolean, isMetal: Boolean, metal: MetalPalette, onClick: () -> Unit) {
-    val bgMod = if (isMetal) {
-        Modifier.size(40.dp).shadow(4.dp, CircleShape).clip(CircleShape)
+private fun SunMoonButton(isDark: Boolean, metal: MetalPalette, onClick: () -> Unit) {
+    val iconColor = if (isDark) Color(0xFFFFD56B) else Color(0xFF334155)
+    Box(
+        modifier = Modifier.size(40.dp).shadow(4.dp, CircleShape).clip(CircleShape)
             .background(Brush.verticalGradient(listOf(metal.cardTop, metal.cardBottom)))
             .border(1.dp, Brush.verticalGradient(listOf(metal.cardBorderTop, metal.cardBorderBottom)), CircleShape)
-    } else {
-        Modifier.size(40.dp).clip(CircleShape)
-            .background(MaterialTheme.colorScheme.surfaceVariant)
-            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape)
-    }
-    val iconColor = if (isDark) Color(0xFFFFD56B) else if (isMetal) Color(0xFF334155) else MaterialTheme.colorScheme.onSurfaceVariant
-    Box(modifier = bgMod.clickable(onClick = onClick), contentAlignment = Alignment.Center) {
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center
+    ) {
         Canvas(modifier = Modifier.size(20.dp)) {
             val cx = size.width / 2f; val cy = size.height / 2f
             if (isDark) {
@@ -299,20 +288,6 @@ private fun MetalSlider(
     }
 }
 
-@Composable
-private fun IntervalPartSlider(
-    label: String, value: Int, valueRange: ClosedFloatingPointRange<Float>, steps: Int,
-    enabled: Boolean = true, onValueChange: (Int) -> Unit, onValueChangeFinished: () -> Unit
-) {
-    Column(verticalArrangement = Arrangement.spacedBy(0.dp)) {
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-            Text(label, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
-            Text(value.toString().padStart(2, '0'), style = MaterialTheme.typography.titleMedium, color = if (enabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-        Slider(value = value.toFloat(), onValueChange = { onValueChange(it.toInt()) }, onValueChangeFinished = onValueChangeFinished, valueRange = valueRange, steps = steps, enabled = enabled)
-    }
-}
-
 private fun formatInterval(totalSeconds: Int): String {
     val h = totalSeconds / 3600; val m = (totalSeconds % 3600) / 60; val s = totalSeconds % 60
     return buildList { if (h > 0) add("${h}h"); if (m > 0) add("${m}m"); if (s > 0) add("${s}s") }.joinToString(" ")
@@ -326,7 +301,7 @@ private fun isValidHttpUrl(url: String): Boolean {
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun MonitorControlScreen(isMetal: Boolean, isDark: Boolean, onToggleMetal: () -> Unit, onToggleDark: () -> Unit) {
+private fun MonitorControlScreen(isDark: Boolean, onToggleDark: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val metal = remember(isDark) { metalPalette(isDark) }
@@ -349,6 +324,7 @@ private fun MonitorControlScreen(isMetal: Boolean, isDark: Boolean, onToggleMeta
     var countryMode by remember { mutableStateOf(MonitorPrefs.getCountryMode(context)) }
     var placeMode by remember { mutableStateOf(MonitorPrefs.getPlaceMode(context)) }
     var isRefreshing by remember { mutableStateOf(false) }
+    val refreshLock = remember { AtomicBoolean(false) }
     var errorMsg by remember { mutableStateOf<String?>(null) }
 
     fun persistInterval() {
@@ -369,180 +345,130 @@ private fun MonitorControlScreen(isMetal: Boolean, isDark: Boolean, onToggleMeta
     }
 
     fun onRefreshNow() {
+        if (!refreshLock.compareAndSet(false, true)) return
+        isRefreshing = true
         scope.launch {
-            isRefreshing = true
-            val res = IpInfoFetcher.fetchAndUpdateWidgets(context, leakAlert = false)
-            IpMonitorService.updateManualStatus(res.fold(
-                onSuccess = {
-                    val loc = listOf(it.place, it.country).filter { s -> s.isNotBlank() }.distinct().joinToString(", ")
-                    val locPart = if (loc.isNotBlank()) " ($loc)" else ""
-                    val v6 = it.ipv6?.takeIf { addr -> addr != it.ip }?.let { addr -> " • IPv6: $addr" } ?: ""
-                    "${it.ip}$locPart$v6 • ${it.updatedAt} • ${it.latencyMs}ms"
-                },
-                onFailure = { "Error: ${it.message ?: "Offline"}" }
-            ))
-            isRefreshing = false
+            try {
+                val res = IpInfoFetcher.fetchAndUpdateWidgets(context, leakAlert = false)
+                IpMonitorService.updateManualStatus(res.fold(
+                    onSuccess = {
+                        val loc = listOf(it.place, it.country).filter { s -> s.isNotBlank() }.distinct().joinToString(", ")
+                        val locPart = if (loc.isNotBlank()) " ($loc)" else ""
+                        val v6 = it.ipv6?.takeIf { addr -> addr != it.ip }?.let { addr -> " • IPv6: $addr" } ?: ""
+                        "${it.ip}$locPart$v6 • ${it.updatedAt} • ${it.latencyMs}ms"
+                    },
+                    onFailure = { "Error: ${it.message ?: "Offline"}" }
+                ))
+            } finally {
+                isRefreshing = false
+                refreshLock.set(false)
+            }
         }
     }
 
-    val rootBgMod = if (isMetal) Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(metal.bgTop, metal.bgBottom))) else Modifier.fillMaxSize()
-    Scaffold(modifier = rootBgMod, containerColor = if (isMetal) Color.Transparent else MaterialTheme.colorScheme.background) { pad ->
+    Scaffold(
+        modifier = Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(metal.bgTop, metal.bgBottom))),
+        containerColor = Color.Transparent
+    ) { pad ->
         Column(modifier = Modifier.fillMaxSize().padding(pad).padding(20.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(16.dp)) {
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 Column(modifier = Modifier.weight(1f)) {
-                    Text("ExitPulse", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold, color = if (isMetal) metal.textPrimary else MaterialTheme.colorScheme.onBackground)
-                    Text("Connection & exit IP watchdog", style = MaterialTheme.typography.bodyMedium, color = if (isMetal) metal.textSecondary else MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("ExitPulse", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold, color = metal.textPrimary)
+                    Text("Connection & exit IP watchdog", style = MaterialTheme.typography.bodyMedium, color = metal.textSecondary)
                 }
-                SunMoonButton(isDark = isDark, isMetal = isMetal, metal = metal, onClick = onToggleDark)
+                SunMoonButton(isDark = isDark, metal = metal, onClick = onToggleDark)
             }
 
-            if (isMetal) {
-                MetalPanel(metal = metal, modifier = Modifier.fillMaxWidth()) {
-                    Text(if (isRunning) "Monitor Active" else "Monitor Stopped", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = if (isRunning) metal.aquaTop else metal.textSecondary)
-                    Spacer(Modifier.height(6.dp))
-                    Text(lastStatus, fontSize = 15.sp, fontWeight = FontWeight.Medium, color = metal.textPrimary)
-                    errorMsg?.let { Spacer(Modifier.height(4.dp)); Text(it, fontSize = 12.sp, color = metal.errorText) }
-                }
-            } else {
-                Card(modifier = Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
-                    Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text(if (isRunning) "Monitor Active" else "Monitor Stopped", style = MaterialTheme.typography.labelLarge, color = if (isRunning) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
-                        Text(lastStatus, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
-                        errorMsg?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
-                    }
-                }
+            MetalPanel(metal = metal, modifier = Modifier.fillMaxWidth()) {
+                Text(if (isRunning) "Monitor Active" else "Monitor Stopped", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = if (isRunning) metal.aquaTop else metal.textSecondary)
+                Spacer(Modifier.height(6.dp))
+                Text(lastStatus, fontSize = 15.sp, fontWeight = FontWeight.Medium, color = metal.textPrimary)
+                errorMsg?.let { Spacer(Modifier.height(4.dp)); Text(it, fontSize = 12.sp, color = metal.errorText) }
             }
 
             if (!batteryOk) {
                 val openBattery = { runCatching { context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null))) } }
-                if (isMetal) {
-                    Box(modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(metal.errorBg).border(1.dp, metal.errorBorder, RoundedCornerShape(12.dp)).padding(14.dp)) {
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text("Allow Unrestricted Battery", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = metal.errorText)
-                            Text("Set ExitPulse to Unrestricted in App Info > Battery.", fontSize = 12.sp, color = metal.errorText)
-                            MetalButton("Open App Battery Settings", metal, primary = true) { openBattery() }
-                        }
-                    }
-                } else {
-                    Card(modifier = Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)) {
-                        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text("Allow Unrestricted Battery", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onErrorContainer)
-                            Text("Set ExitPulse to Unrestricted in App Info > Battery.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onErrorContainer)
-                            Button(onClick = { openBattery() }) { Text("Open App Battery Settings") }
-                        }
+                Box(modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(metal.errorBg).border(1.dp, metal.errorBorder, RoundedCornerShape(12.dp)).padding(14.dp)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("Allow Unrestricted Battery", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = metal.errorText)
+                        Text("Set ExitPulse to Unrestricted in App Info > Battery.", fontSize = 12.sp, color = metal.errorText)
+                        MetalButton("Open App Battery Settings", metal, primary = true) { openBattery() }
                     }
                 }
             }
 
             val totalSec = (mins * 60 + secs).coerceIn(1, 3599)
-            if (isMetal) {
-                MetalPanel(metal = metal, modifier = Modifier.fillMaxWidth()) {
-                    Text("REFRESH INTERVAL", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = metal.textSecondary)
-                    Spacer(Modifier.height(10.dp))
-                    MetalInset(metal = metal, modifier = Modifier.fillMaxWidth().padding(bottom = 14.dp)) {
-                        Column(modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                            Text("Selected Interval", fontSize = 12.sp, color = metal.textSecondary)
-                            Spacer(Modifier.height(4.dp))
-                            Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                Text(mins.toString().padStart(2, '0'), fontSize = 30.sp, fontWeight = FontWeight.Bold, color = metal.textPrimary)
-                                Text("m", fontSize = 14.sp, color = metal.textSecondary, modifier = Modifier.padding(bottom = 4.dp))
-                                Text(":", fontSize = 26.sp, fontWeight = FontWeight.Bold, color = metal.textSecondary)
-                                Text(secs.toString().padStart(2, '0'), fontSize = 30.sp, fontWeight = FontWeight.Bold, color = metal.textPrimary)
-                                Text("s", fontSize = 14.sp, color = metal.textSecondary, modifier = Modifier.padding(bottom = 4.dp))
-                            }
-                            Spacer(Modifier.height(2.dp))
-                            Text("Checks every ${formatInterval(totalSec)}", fontSize = 12.sp, color = metal.textSecondary)
+            MetalPanel(metal = metal, modifier = Modifier.fillMaxWidth()) {
+                Text("REFRESH INTERVAL", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = metal.textSecondary)
+                Spacer(Modifier.height(10.dp))
+                MetalInset(metal = metal, modifier = Modifier.fillMaxWidth().padding(bottom = 14.dp)) {
+                    Column(modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text("Selected Interval", fontSize = 12.sp, color = metal.textSecondary)
+                        Spacer(Modifier.height(4.dp))
+                        Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text(mins.toString().padStart(2, '0'), fontSize = 30.sp, fontWeight = FontWeight.Bold, color = metal.textPrimary)
+                            Text("m", fontSize = 14.sp, color = metal.textSecondary, modifier = Modifier.padding(bottom = 4.dp))
+                            Text(":", fontSize = 26.sp, fontWeight = FontWeight.Bold, color = metal.textSecondary)
+                            Text(secs.toString().padStart(2, '0'), fontSize = 30.sp, fontWeight = FontWeight.Bold, color = metal.textPrimary)
+                            Text("s", fontSize = 14.sp, color = metal.textSecondary, modifier = Modifier.padding(bottom = 4.dp))
                         }
+                        Spacer(Modifier.height(2.dp))
+                        Text("Checks every ${formatInterval(totalSec)}", fontSize = 12.sp, color = metal.textSecondary)
                     }
-                    MetalSlider("Minutes", mins, 0, 59, listOf(0, 15, 30, 45, 59), metal, onValueChange = { mins = it; if (mins == 0 && secs == 0) secs = 1 }, onValueChangeFinished = { persistInterval() })
-                    Spacer(Modifier.height(10.dp))
-                    MetalSlider("Seconds", secs, if (mins == 0) 1 else 0, 59, listOf(if (mins == 0) 1 else 0, 15, 30, 45, 59), metal, onValueChange = { secs = if (mins == 0 && it == 0) 1 else it }, onValueChangeFinished = { persistInterval() })
                 }
-            } else {
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text("Refresh Interval", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                    Card(modifier = Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
-                        Column(modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Text("Selected Interval", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            Text("${mins.toString().padStart(2, '0')}m : ${secs.toString().padStart(2, '0')}s", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
-                            Text("Checks every ${formatInterval(totalSec)}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                    }
-                    IntervalPartSlider("Minutes", mins, 0f..59f, 58, onValueChange = { mins = it; if (mins == 0 && secs == 0) secs = 1 }, onValueChangeFinished = { persistInterval() })
-                    IntervalPartSlider("Seconds", secs, (if (mins == 0) 1f else 0f)..59f, if (mins == 0) 57 else 58, onValueChange = { secs = if (mins == 0 && it == 0) 1 else it }, onValueChangeFinished = { persistInterval() })
-                }
+                MetalSlider("Minutes", mins, 0, 59, listOf(0, 15, 30, 45, 59), metal, onValueChange = { mins = it; if (mins == 0 && secs == 0) secs = 1 }, onValueChangeFinished = { persistInterval() })
+                Spacer(Modifier.height(10.dp))
+                MetalSlider("Seconds", secs, if (mins == 0) 1 else 0, 59, listOf(if (mins == 0) 1 else 0, 15, 30, 45, 59), metal, onValueChange = { secs = if (mins == 0 && it == 0) 1 else it }, onValueChangeFinished = { persistInterval() })
             }
 
-            if (isMetal) MetalButton(if (showAdvanced) "Hide Advanced Options" else "Advanced Options", metal, primary = false, modifier = Modifier.fillMaxWidth()) { showAdvanced = !showAdvanced }
-            else OutlinedButton(modifier = Modifier.fillMaxWidth(), onClick = { showAdvanced = !showAdvanced }) { Text(if (showAdvanced) "Hide Advanced Options" else "Advanced Options") }
+            MetalButton(if (showAdvanced) "Hide Advanced Options" else "Advanced Options", metal, primary = false, modifier = Modifier.fillMaxWidth()) { showAdvanced = !showAdvanced }
 
             AnimatedVisibility(visible = showAdvanced) {
-                val advContent: @Composable ColumnScope.() -> Unit = {
-                    val labelColor = if (isMetal) metal.textSecondary else MaterialTheme.colorScheme.onSurface
-                    Text("Interface Style", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = labelColor)
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        if (isMetal) {
-                            MetalChip("Basic UI", false, metal, onToggleMetal)
-                            MetalChip("Brushed Metal", true, metal) {}
-                        } else {
-                            FilterChip(selected = true, onClick = {}, label = { Text("Basic UI") })
-                            FilterChip(selected = false, onClick = onToggleMetal, label = { Text("Brushed Metal") })
+                MetalPanel(metal = metal, modifier = Modifier.fillMaxWidth()) {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text("GeoIP Source", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = metal.textSecondary)
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            MonitorPrefs.GEOIP_PRESETS.forEach { (url, label) ->
+                                MetalChip(label, customUrl == url, metal) { customUrl = url; urlError = null; MonitorPrefs.setCustomUrl(context, url) }
+                            }
                         }
-                    }
-                    Text("GeoIP Source", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = labelColor)
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        MonitorPrefs.GEOIP_PRESETS.forEach { (url, label) ->
-                            val sel = customUrl == url
-                            val onPick = { customUrl = url; urlError = null; MonitorPrefs.setCustomUrl(context, url) }
-                            if (isMetal) MetalChip(label, sel, metal, onPick) else FilterChip(selected = sel, onClick = onPick, label = { Text(label) })
+                        OutlinedTextField(
+                            value = customUrl,
+                            onValueChange = { next ->
+                                customUrl = next; val t = next.trim()
+                                if (isValidHttpUrl(t)) { urlError = null; MonitorPrefs.setCustomUrl(context, t) } else urlError = "Enter a valid http:// or https:// URL"
+                            },
+                            label = { Text("Custom GeoIP URL (optional)") }, placeholder = { Text("https://api.ip.sb/geoip") },
+                            singleLine = true, isError = urlError != null, supportingText = urlError?.let { err -> { Text(err) } },
+                            trailingIcon = if (customUrl.isNotEmpty()) { { TextButton(onClick = { customUrl = ""; urlError = null; MonitorPrefs.setCustomUrl(context, "") }) { Text("✕") } } } else null,
+                            colors = OutlinedTextFieldDefaults.colors(focusedTextColor = metal.textPrimary, unfocusedTextColor = metal.textPrimary, focusedBorderColor = metal.aquaTop, unfocusedBorderColor = metal.divider, focusedLabelColor = metal.aquaTop, unfocusedLabelColor = metal.textSecondary),
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        Text("Time Format", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = metal.textSecondary)
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            MonitorPrefs.TIME_FORMATS.forEach { (fmt, label) ->
+                                MetalChip(label, timeFmt == fmt, metal) { timeFmt = fmt; MonitorPrefs.setTimeFormat(context, fmt) }
+                            }
                         }
-                    }
-                    OutlinedTextField(
-                        value = customUrl,
-                        onValueChange = { next ->
-                            customUrl = next; val t = next.trim()
-                            if (isValidHttpUrl(t)) { urlError = null; MonitorPrefs.setCustomUrl(context, t) } else urlError = "Enter a valid http:// or https:// URL"
-                        },
-                        label = { Text("Custom GeoIP URL (optional)") }, placeholder = { Text("https://api.ip.sb/geoip") },
-                        singleLine = true, isError = urlError != null, supportingText = urlError?.let { err -> { Text(err) } },
-                        trailingIcon = if (customUrl.isNotEmpty()) { { TextButton(onClick = { customUrl = ""; urlError = null; MonitorPrefs.setCustomUrl(context, "") }) { Text("✕") } } } else null,
-                        colors = if (isMetal) OutlinedTextFieldDefaults.colors(focusedTextColor = metal.textPrimary, unfocusedTextColor = metal.textPrimary, focusedBorderColor = metal.aquaTop, unfocusedBorderColor = metal.divider, focusedLabelColor = metal.aquaTop, unfocusedLabelColor = metal.textSecondary) else OutlinedTextFieldDefaults.colors(),
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    Text("Time Format", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = labelColor)
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        MonitorPrefs.TIME_FORMATS.forEach { (fmt, label) ->
-                            val sel = timeFmt == fmt; val onPick = { timeFmt = fmt; MonitorPrefs.setTimeFormat(context, fmt) }
-                            if (isMetal) MetalChip(label, sel, metal, onPick) else FilterChip(selected = sel, onClick = onPick, label = { Text(label) })
+                        Text("Country Display", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = metal.textSecondary)
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            MonitorPrefs.COUNTRY_MODES.forEach { (m, label) ->
+                                MetalChip(label, countryMode == m, metal) { countryMode = m; MonitorPrefs.setCountryMode(context, m) }
+                            }
                         }
-                    }
-                    Text("Country Display", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = labelColor)
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        MonitorPrefs.COUNTRY_MODES.forEach { (m, label) ->
-                            val sel = countryMode == m; val onPick = { countryMode = m; MonitorPrefs.setCountryMode(context, m) }
-                            if (isMetal) MetalChip(label, sel, metal, onPick) else FilterChip(selected = sel, onClick = onPick, label = { Text(label) })
-                        }
-                    }
-                    Text("Place Display", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = labelColor)
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        MonitorPrefs.PLACE_MODES.forEach { (m, label) ->
-                            val sel = placeMode == m; val onPick = { placeMode = m; MonitorPrefs.setPlaceMode(context, m) }
-                            if (isMetal) MetalChip(label, sel, metal, onPick) else FilterChip(selected = sel, onClick = onPick, label = { Text(label) })
+                        Text("Place Display", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = metal.textSecondary)
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            MonitorPrefs.PLACE_MODES.forEach { (m, label) ->
+                                MetalChip(label, placeMode == m, metal) { placeMode = m; MonitorPrefs.setPlaceMode(context, m) }
+                            }
                         }
                     }
                 }
-                if (isMetal) MetalPanel(metal = metal, modifier = Modifier.fillMaxWidth()) { Column(verticalArrangement = Arrangement.spacedBy(10.dp), content = advContent) }
-                else Card(modifier = Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) { Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp), content = advContent) }
             }
 
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                if (isMetal) {
-                    MetalButton(if (isRunning) "Stop Monitor" else "Start Monitor", metal, primary = true, modifier = Modifier.weight(1f)) { onToggleMonitor() }
-                    MetalButton(if (isRefreshing) "Checking..." else "Refresh Now", metal, primary = false, enabled = !isRefreshing, modifier = Modifier.weight(1f)) { onRefreshNow() }
-                } else {
-                    Button(modifier = Modifier.weight(1f), onClick = { onToggleMonitor() }) { Text(if (isRunning) "Stop Monitor" else "Start Monitor") }
-                    OutlinedButton(modifier = Modifier.weight(1f), enabled = !isRefreshing, onClick = { onRefreshNow() }) { Text(if (isRefreshing) "Checking..." else "Refresh Now") }
-                }
+                MetalButton(if (isRunning) "Stop Monitor" else "Start Monitor", metal, primary = true, modifier = Modifier.weight(1f)) { onToggleMonitor() }
+                MetalButton(if (isRefreshing) "Checking..." else "Refresh Now", metal, primary = false, enabled = !isRefreshing, modifier = Modifier.weight(1f)) { onRefreshNow() }
             }
         }
     }
