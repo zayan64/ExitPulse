@@ -3,8 +3,10 @@ package com.example.ipmonitor
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.PowerManager
 import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -24,6 +26,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
@@ -51,8 +55,19 @@ private fun MonitorControlScreen() {
     val isRunning by IpMonitorService.isRunning.collectAsState()
     val lastStatus by IpMonitorService.lastStatus.collectAsState()
 
-    var selectedMs by remember { mutableLongStateOf(MonitorPrefs.getIntervalMs(context)) }
-    var leakAlerts by remember { mutableStateOf(MonitorPrefs.isLeakAlertEnabled(context)) }
+    val initSec = (MonitorPrefs.getIntervalMs(context) / 1000L).toInt().coerceIn(1, 3600)
+    var mins by remember { mutableIntStateOf(initSec / 60) }
+    var secs by remember { mutableIntStateOf(initSec % 60) }
+    val pm = remember { context.getSystemService(PowerManager::class.java) }
+    var batteryOk by remember { mutableStateOf(pm?.isIgnoringBatteryOptimizations(context.packageName) ?: true) }
+    DisposableEffect(context) {
+        val lc = (context as? ComponentActivity)?.lifecycle
+        val obs = LifecycleEventObserver { _, ev ->
+            if (ev == Lifecycle.Event.ON_RESUME) batteryOk = pm?.isIgnoringBatteryOptimizations(context.packageName) ?: true
+        }
+        lc?.addObserver(obs)
+        onDispose { lc?.removeObserver(obs) }
+    }
     var showAdvanced by remember { mutableStateOf(false) }
     var customUrl by remember { mutableStateOf(MonitorPrefs.getCustomUrl(context)) }
     var timeFmt by remember { mutableStateOf(MonitorPrefs.getTimeFormat(context)) }
@@ -93,39 +108,34 @@ private fun MonitorControlScreen() {
                     errorMsg?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
                 }
             }
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text("Drop Alerts", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                    Text("Warn & turn widget red on connection drop", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-                Switch(
-                    checked = leakAlerts,
-                    onCheckedChange = {
-                        leakAlerts = it
-                        MonitorPrefs.setLeakAlertEnabled(context, it)
-                        if (!it) scope.launch { IpInfoFetcher.markWidgetLeakAlert(context, false) }
+            if (!batteryOk) {
+                Card(modifier = Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)) {
+                    Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("Allow Unrestricted Battery", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onErrorContainer)
+                        Text("Set ExitPulse to Unrestricted in App Info > Battery.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onErrorContainer)
+                        Button(onClick = {
+                            runCatching { context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null))) }
+                        }) { Text("Open App Battery Settings") }
                     }
-                )
+                }
             }
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Refresh Interval", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    MonitorPrefs.INTERVAL_OPTIONS.forEach { (ms, label) ->
-                        FilterChip(
-                            selected = selectedMs == ms,
-                            onClick = {
-                                selectedMs = ms
-                                MonitorPrefs.setIntervalMs(context, ms)
-                                IpMonitorService.restartIfRunning(context)
-                            },
-                            label = { Text(label) }
-                        )
-                    }
-                }
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                val totalSec = (mins * 60 + secs).coerceIn(1, 3600)
+                val label = if (totalSec >= 3600) "1 hr" else if (mins > 0 && secs > 0) "${mins}m ${secs}s" else if (mins > 0) "${mins}m" else "${secs}s"
+                Text("Refresh Interval: $label", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                Text("Minutes: $mins", style = MaterialTheme.typography.bodySmall)
+                Slider(
+                    value = mins.toFloat(),
+                    onValueChange = {
+                        mins = it.toInt()
+                        if (mins >= 60) { mins = 60; secs = 0 } else if (mins == 0 && secs == 0) secs = 1
+                    },
+                    onValueChangeFinished = {
+                        MonitorPrefs.setIntervalMs(context, (mins * 60 + secs).coerceIn(1, 3600) * 1000L)
+                        IpMonitorService.restartIfRunning(context)
+                    },
+                    valueRange = 0f..60f, steps = 59
+                )
             }
 
             OutlinedButton(
