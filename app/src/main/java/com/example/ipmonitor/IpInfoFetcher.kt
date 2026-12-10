@@ -62,6 +62,15 @@ object MonitorPrefs {
     )
     val COUNTRY_MODES = listOf("full" to "Full Name", "code" to "ISO Code", "hide" to "Hide")
     val PLACE_MODES = listOf("auto" to "Auto", "city" to "City Only", "hide" to "Hide")
+    val GEOIP_PRESETS = listOf(
+        "" to "Auto (Fastest)",
+        "https://api.ip.sb/geoip" to "ip.sb",
+        "https://get.geojs.io/v1/ip/geo.json" to "GeoJS",
+        "https://ipwho.is/" to "ipwho.is",
+        "https://ipinfo.io/json" to "ipinfo.io",
+        "https://ipapi.co/json/" to "ipapi.co",
+        "https://reallyfreegeoip.org/json/" to "FreeGeoIP"
+    )
 
     private fun prefs(c: Context) = c.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
