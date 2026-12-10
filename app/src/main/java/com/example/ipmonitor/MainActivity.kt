@@ -47,6 +47,51 @@ class MainActivity : ComponentActivity() {
     }
 }
 
+@Composable
+private fun IntervalPartSlider(
+    label: String,
+    value: Int,
+    valueRange: ClosedFloatingPointRange<Float>,
+    steps: Int,
+    enabled: Boolean = true,
+    onValueChange: (Int) -> Unit,
+    onValueChangeFinished: () -> Unit
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(0.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(label, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
+            Text(
+                value.toString().padStart(2, '0'),
+                style = MaterialTheme.typography.titleMedium,
+                color = if (enabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        Slider(
+            value = value.toFloat(),
+            onValueChange = { onValueChange(it.toInt()) },
+            onValueChangeFinished = onValueChangeFinished,
+            valueRange = valueRange,
+            steps = steps,
+            enabled = enabled
+        )
+    }
+}
+
+private fun formatInterval(totalSeconds: Int): String {
+    val h = totalSeconds / 3600
+    val m = (totalSeconds % 3600) / 60
+    val s = totalSeconds % 60
+    return buildList {
+        if (h > 0) add("${h}h")
+        if (m > 0) add("${m}m")
+        if (s > 0) add("${s}s")
+    }.joinToString(" ")
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun MonitorControlScreen() {
@@ -55,8 +100,9 @@ private fun MonitorControlScreen() {
     val isRunning by IpMonitorService.isRunning.collectAsState()
     val lastStatus by IpMonitorService.lastStatus.collectAsState()
 
-    val initSec = (MonitorPrefs.getIntervalMs(context) / 1000L).toInt().coerceIn(1, 3600)
-    var mins by remember { mutableIntStateOf(initSec / 60) }
+    val initSec = (MonitorPrefs.getIntervalMs(context) / 1000L).toInt().coerceIn(1, 86_400)
+    var hours by remember { mutableIntStateOf(initSec / 3600) }
+    var mins by remember { mutableIntStateOf((initSec % 3600) / 60) }
     var secs by remember { mutableIntStateOf(initSec % 60) }
     val pm = remember { context.getSystemService(PowerManager::class.java) }
     var batteryOk by remember { mutableStateOf(pm?.isIgnoringBatteryOptimizations(context.packageName) ?: true) }
@@ -75,6 +121,13 @@ private fun MonitorControlScreen() {
     var placeMode by remember { mutableStateOf(MonitorPrefs.getPlaceMode(context)) }
     var isRefreshing by remember { mutableStateOf(false) }
     var errorMsg by remember { mutableStateOf<String?>(null) }
+
+    fun persistInterval() {
+        if (hours == 0 && mins == 0 && secs == 0) secs = 1
+        val intervalSeconds = (hours * 3600L + mins * 60L + secs).coerceIn(1L, 86_400L)
+        MonitorPrefs.setIntervalMs(context, intervalSeconds * 1000L)
+        IpMonitorService.restartIfRunning(context)
+    }
 
     val permLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
         if (ok) {
@@ -119,22 +172,67 @@ private fun MonitorControlScreen() {
                     }
                 }
             }
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                val totalSec = (mins * 60 + secs).coerceIn(1, 3600)
-                val label = if (totalSec >= 3600) "1 hr" else if (mins > 0 && secs > 0) "${mins}m ${secs}s" else if (mins > 0) "${mins}m" else "${secs}s"
-                Text("Refresh Interval: $label", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                Text("Minutes: $mins", style = MaterialTheme.typography.bodySmall)
-                Slider(
-                    value = mins.toFloat(),
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                val totalSec = (hours * 3600 + mins * 60 + secs).coerceIn(1, 86_400)
+                Text(
+                    "Refresh Interval",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
+                ) {
+                    Column(
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 14.dp, horizontal = 12.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        Text("Selected Interval", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.Center) {
+                            Text(hours.toString().padStart(2, '0'), style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.SemiBold)
+                            Text("h  :  ", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(mins.toString().padStart(2, '0'), style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.SemiBold)
+                            Text("m  :  ", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(secs.toString().padStart(2, '0'), style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.SemiBold)
+                            Text("s", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        Text(
+                            if (totalSec == 1) "Checks every second" else "Checks every ${formatInterval(totalSec)}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+
+                IntervalPartSlider(
+                    label = "Hours",
+                    value = hours,
+                    valueRange = 0f..24f,
+                    steps = 23,
                     onValueChange = {
-                        mins = it.toInt()
-                        if (mins >= 60) { mins = 60; secs = 0 } else if (mins == 0 && secs == 0) secs = 1
+                        hours = it
+                        if (hours == 24) { mins = 0; secs = 0 }
                     },
-                    onValueChangeFinished = {
-                        MonitorPrefs.setIntervalMs(context, (mins * 60 + secs).coerceIn(1, 3600) * 1000L)
-                        IpMonitorService.restartIfRunning(context)
-                    },
-                    valueRange = 0f..60f, steps = 59
+                    onValueChangeFinished = { persistInterval() }
+                )
+                IntervalPartSlider(
+                    label = "Minutes",
+                    value = mins,
+                    valueRange = 0f..59f,
+                    steps = 58,
+                    enabled = hours < 24,
+                    onValueChange = { mins = it },
+                    onValueChangeFinished = { persistInterval() }
+                )
+                IntervalPartSlider(
+                    label = "Seconds",
+                    value = secs,
+                    valueRange = 0f..59f,
+                    steps = 58,
+                    enabled = hours < 24,
+                    onValueChange = { secs = it },
+                    onValueChangeFinished = { persistInterval() }
                 )
             }
 
