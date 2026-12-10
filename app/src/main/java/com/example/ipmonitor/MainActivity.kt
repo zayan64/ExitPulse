@@ -11,8 +11,11 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -46,10 +49,15 @@ private fun MonitorControlScreen() {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val isRunning by IpMonitorService.isRunning.collectAsState()
-    val vpnActive by IpMonitorService.vpnActive.collectAsState()
     val lastStatus by IpMonitorService.lastStatus.collectAsState()
+
     var selectedMs by remember { mutableLongStateOf(MonitorPrefs.getIntervalMs(context)) }
     var leakAlerts by remember { mutableStateOf(MonitorPrefs.isLeakAlertEnabled(context)) }
+    var showAdvanced by remember { mutableStateOf(false) }
+    var customUrl by remember { mutableStateOf(MonitorPrefs.getCustomUrl(context)) }
+    var timeFmt by remember { mutableStateOf(MonitorPrefs.getTimeFormat(context)) }
+    var countryMode by remember { mutableStateOf(MonitorPrefs.getCountryMode(context)) }
+    var placeMode by remember { mutableStateOf(MonitorPrefs.getPlaceMode(context)) }
     var isRefreshing by remember { mutableStateOf(false) }
     var errorMsg by remember { mutableStateOf<String?>(null) }
 
@@ -64,30 +72,23 @@ private fun MonitorControlScreen() {
 
     Scaffold(modifier = Modifier.fillMaxSize()) { pad ->
         Column(
-            modifier = Modifier.fillMaxSize().padding(pad).padding(20.dp),
-            verticalArrangement = Arrangement.spacedBy(18.dp)
+            modifier = Modifier.fillMaxSize().padding(pad).padding(20.dp).verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
             Column {
                 Text("ExitPulse", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
-                Text("VPN & Orbot connection watchdog", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("Connection & exit IP watchdog", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             Card(
                 modifier = Modifier.fillMaxWidth(),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
             ) {
                 Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text(
-                            if (isRunning) "Monitor Active" else "Monitor Stopped",
-                            style = MaterialTheme.typography.labelLarge,
-                            color = if (isRunning) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        Text(
-                            if (vpnActive) "VPN Tunnel Up" else "No VPN Tunnel",
-                            style = MaterialTheme.typography.labelLarge,
-                            color = if (vpnActive) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.error
-                        )
-                    }
+                    Text(
+                        if (isRunning) "Monitor Active" else "Monitor Stopped",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = if (isRunning) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                     Text(lastStatus, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
                     errorMsg?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
                 }
@@ -98,8 +99,8 @@ private fun MonitorControlScreen() {
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 Column(modifier = Modifier.weight(1f)) {
-                    Text("VPN / Tor Drop Alerts", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                    Text("Warn & turn widget red on disconnect", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("Drop Alerts", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                    Text("Warn & turn widget red on connection drop", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 Switch(
                     checked = leakAlerts,
@@ -126,10 +127,67 @@ private fun MonitorControlScreen() {
                     }
                 }
             }
+
+            OutlinedButton(
+                modifier = Modifier.fillMaxWidth(),
+                onClick = { showAdvanced = !showAdvanced }
+            ) { Text(if (showAdvanced) "Hide Advanced Options" else "Advanced Options") }
+
+            AnimatedVisibility(visible = showAdvanced) {
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f))
+                ) {
+                    Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        OutlinedTextField(
+                            value = customUrl,
+                            onValueChange = {
+                                customUrl = it
+                                MonitorPrefs.setCustomUrl(context, it)
+                            },
+                            label = { Text("Custom GeoIP URL (blank = auto)") },
+                            placeholder = { Text("https://ipinfo.io/json") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        Text("Time Format", style = MaterialTheme.typography.labelLarge)
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            MonitorPrefs.TIME_FORMATS.forEach { (fmt, label) ->
+                                FilterChip(
+                                    selected = timeFmt == fmt,
+                                    onClick = { timeFmt = fmt; MonitorPrefs.setTimeFormat(context, fmt) },
+                                    label = { Text(label) }
+                                )
+                            }
+                        }
+                        Text("Country Display", style = MaterialTheme.typography.labelLarge)
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            MonitorPrefs.COUNTRY_MODES.forEach { (m, label) ->
+                                FilterChip(
+                                    selected = countryMode == m,
+                                    onClick = { countryMode = m; MonitorPrefs.setCountryMode(context, m) },
+                                    label = { Text(label) }
+                                )
+                            }
+                        }
+                        Text("Place Display", style = MaterialTheme.typography.labelLarge)
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            MonitorPrefs.PLACE_MODES.forEach { (m, label) ->
+                                FilterChip(
+                                    selected = placeMode == m,
+                                    onClick = { placeMode = m; MonitorPrefs.setPlaceMode(context, m) },
+                                    label = { Text(label) }
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
             TextButton(onClick = {
                 runCatching { context.startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)) }
             }) { Text("Battery settings (set Unrestricted for 24/7 polling)") }
-            Spacer(modifier = Modifier.weight(1f))
+
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Button(
                     modifier = Modifier.weight(1f),
@@ -155,8 +213,10 @@ private fun MonitorControlScreen() {
                             val res = IpInfoFetcher.fetchAndUpdateWidgets(context, leakAlert = false)
                             IpMonitorService.updateManualStatus(res.fold(
                                 onSuccess = {
+                                    val loc = listOf(it.place, it.country).filter { s -> s.isNotBlank() }.distinct().joinToString(", ")
+                                    val locPart = if (loc.isNotBlank()) " ($loc)" else ""
                                     val v6 = if (it.ipv6 != null) " • IPv6: ${it.ipv6}" else ""
-                                    "${it.ip} (${it.place}, ${it.country})$v6 • ${it.updatedAt}"
+                                    "${it.ip}$locPart$v6 • ${it.updatedAt}"
                                 },
                                 onFailure = { "Error: ${it.message ?: "Offline"}" }
                             ))

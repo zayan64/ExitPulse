@@ -68,8 +68,8 @@ private fun IpWidgetContent() {
     val size = LocalSize.current
     val isNarrow = size.width < 105.dp
     val isTall = size.height >= 90.dp
-    val timeLabel = if (leakAlert) "VPN DROPPED • $updatedAt" else "Updated $updatedAt"
-    val locationLine = if (country.isBlank() || place.equals(country, true)) place else "$place, $country"
+    val timeLabel = if (leakAlert) "DROP ALERT • $updatedAt" else "Updated $updatedAt"
+    val locationLine = listOf(place, country).filter { it.isNotBlank() }.distinct().joinToString(", ")
 
     if (isNarrow) {
         Column(
@@ -79,12 +79,14 @@ private fun IpWidgetContent() {
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             Text(ip, maxLines = 1, style = TextStyle(color = fg, fontSize = 11.sp, fontWeight = FontWeight.Bold))
-            Spacer(modifier = GlanceModifier.height(2.dp))
-            Text(place, maxLines = 1, style = TextStyle(color = sub, fontSize = 10.sp))
+            if (place.isNotBlank()) {
+                Spacer(modifier = GlanceModifier.height(2.dp))
+                Text(place, maxLines = 1, style = TextStyle(color = sub, fontSize = 10.sp))
+            }
             if (country.isNotBlank() && !place.equals(country, true)) {
                 Text(country, maxLines = 1, style = TextStyle(color = sub, fontSize = 10.sp))
             }
-            Text(if (leakAlert) "VPN OFF" else updatedAt, maxLines = 1, style = TextStyle(color = accent, fontSize = 10.sp))
+            Text(if (leakAlert) "ALERT" else updatedAt, maxLines = 1, style = TextStyle(color = accent, fontSize = 10.sp))
             Spacer(modifier = GlanceModifier.height(6.dp))
             RefreshButton(28, accent, onAccent)
         }
@@ -100,8 +102,10 @@ private fun IpWidgetContent() {
                 Spacer(modifier = GlanceModifier.width(8.dp))
                 RefreshButton(34, accent, onAccent)
             }
-            Spacer(modifier = GlanceModifier.height(6.dp))
-            Text(place, maxLines = 1, style = TextStyle(color = sub, fontSize = 12.sp))
+            if (place.isNotBlank()) {
+                Spacer(modifier = GlanceModifier.height(6.dp))
+                Text(place, maxLines = 1, style = TextStyle(color = sub, fontSize = 12.sp))
+            }
             if (country.isNotBlank() && !place.equals(country, true)) {
                 Text(country, maxLines = 1, style = TextStyle(color = sub, fontSize = 12.sp))
             }
@@ -116,9 +120,11 @@ private fun IpWidgetContent() {
         ) {
             Column(modifier = GlanceModifier.defaultWeight(), verticalAlignment = Alignment.CenterVertically) {
                 Text(ip, maxLines = 1, style = TextStyle(color = fg, fontSize = 14.sp, fontWeight = FontWeight.Bold))
-                Spacer(modifier = GlanceModifier.height(2.dp))
-                Text(locationLine, maxLines = 1, style = TextStyle(color = sub, fontSize = 11.sp))
-                Text(if (leakAlert) "VPN DROPPED • $updatedAt" else updatedAt, maxLines = 1, style = TextStyle(color = accent, fontSize = 11.sp))
+                if (locationLine.isNotBlank()) {
+                    Spacer(modifier = GlanceModifier.height(2.dp))
+                    Text(locationLine, maxLines = 1, style = TextStyle(color = sub, fontSize = 11.sp))
+                }
+                Text(if (leakAlert) "DROP ALERT • $updatedAt" else updatedAt, maxLines = 1, style = TextStyle(color = accent, fontSize = 11.sp))
             }
             Spacer(modifier = GlanceModifier.width(8.dp))
             RefreshButton(34, accent, onAccent)

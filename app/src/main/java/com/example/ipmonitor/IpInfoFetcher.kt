@@ -39,30 +39,45 @@ object MonitorPrefs {
     private const val PREFS_NAME = "ip_monitor_prefs"
     private const val KEY_INTERVAL_MS = "poll_interval_ms"
     private const val KEY_LEAK_ALERTS = "leak_alerts_enabled"
+    private const val KEY_CUSTOM_URL = "custom_geoip_url"
+    private const val KEY_TIME_FORMAT = "time_format"
+    private const val KEY_COUNTRY_MODE = "country_mode"
+    private const val KEY_PLACE_MODE = "place_mode"
+
     const val DEFAULT_INTERVAL_MS = 2 * 60 * 1000L
 
     val INTERVAL_OPTIONS = listOf(
         5_000L to "5 sec", 10_000L to "10 sec", 30_000L to "30 sec", 60_000L to "1 min",
         120_000L to "2 min", 300_000L to "5 min", 600_000L to "10 min", 1_200_000L to "20 min"
     )
+    val TIME_FORMATS = listOf(
+        "HH:mm:ss" to "24h + sec",
+        "HH:mm" to "24h",
+        "hh:mm:ss a" to "12h + sec",
+        "hh:mm a" to "12h"
+    )
+    val COUNTRY_MODES = listOf("full" to "Full Name", "code" to "ISO Code", "hide" to "Hide")
+    val PLACE_MODES = listOf("auto" to "Auto", "city" to "City Only", "hide" to "Hide")
 
-    fun getIntervalMs(context: Context): Long =
-        context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            .getLong(KEY_INTERVAL_MS, DEFAULT_INTERVAL_MS)
+    private fun prefs(c: Context) = c.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
-    fun setIntervalMs(context: Context, intervalMs: Long) {
-        context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            .edit().putLong(KEY_INTERVAL_MS, intervalMs).apply()
-    }
+    fun getIntervalMs(c: Context): Long = prefs(c).getLong(KEY_INTERVAL_MS, DEFAULT_INTERVAL_MS)
+    fun setIntervalMs(c: Context, v: Long) = prefs(c).edit().putLong(KEY_INTERVAL_MS, v).apply()
 
-    fun isLeakAlertEnabled(context: Context): Boolean =
-        context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            .getBoolean(KEY_LEAK_ALERTS, true)
+    fun isLeakAlertEnabled(c: Context): Boolean = prefs(c).getBoolean(KEY_LEAK_ALERTS, true)
+    fun setLeakAlertEnabled(c: Context, v: Boolean) = prefs(c).edit().putBoolean(KEY_LEAK_ALERTS, v).apply()
 
-    fun setLeakAlertEnabled(context: Context, enabled: Boolean) {
-        context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            .edit().putBoolean(KEY_LEAK_ALERTS, enabled).apply()
-    }
+    fun getCustomUrl(c: Context): String = prefs(c).getString(KEY_CUSTOM_URL, "") ?: ""
+    fun setCustomUrl(c: Context, v: String) = prefs(c).edit().putString(KEY_CUSTOM_URL, v.trim()).apply()
+
+    fun getTimeFormat(c: Context): String = prefs(c).getString(KEY_TIME_FORMAT, "HH:mm:ss") ?: "HH:mm:ss"
+    fun setTimeFormat(c: Context, v: String) = prefs(c).edit().putString(KEY_TIME_FORMAT, v).apply()
+
+    fun getCountryMode(c: Context): String = prefs(c).getString(KEY_COUNTRY_MODE, "full") ?: "full"
+    fun setCountryMode(c: Context, v: String) = prefs(c).edit().putString(KEY_COUNTRY_MODE, v).apply()
+
+    fun getPlaceMode(c: Context): String = prefs(c).getString(KEY_PLACE_MODE, "auto") ?: "auto"
+    fun setPlaceMode(c: Context, v: String) = prefs(c).edit().putString(KEY_PLACE_MODE, v).apply()
 }
 
 object IpInfoFetcher {
@@ -73,22 +88,24 @@ object IpInfoFetcher {
         fetchMutex.withLock {
             withContext(Dispatchers.IO) {
                 val appContext = context.applicationContext
-                val time = SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(Date())
+                val pattern = MonitorPrefs.getTimeFormat(appContext)
+                val time = runCatching { SimpleDateFormat(pattern, Locale.getDefault()).format(Date()) }
+                    .getOrElse { SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(Date()) }
 
-                val ipv6Job = coroutineScope {
+                val result = coroutineScope {
                     val v6Deferred = async { fetchIpv6Only() }
-                    val geoResult = fetchGeoBest(time)
+                    val geoResult = fetchGeoBest(appContext, time)
                     val v6 = runCatching { v6Deferred.await() }.getOrNull()
                     geoResult.map { it.copy(ipv6 = v6) }
                 }
 
-                ipv6Job.onSuccess { info ->
+                result.onSuccess { info ->
                     saveToWidgets(appContext, info.ip, info.place, info.country, info.updatedAt, leakAlert)
                 }.onFailure { err ->
                     val shortErr = (err.message ?: "Offline").take(28)
-                    saveToWidgets(appContext, "Offline / Error", shortErr, "Disconnected", time, leakAlert)
+                    saveToWidgets(appContext, "Offline / Error", shortErr, "", time, leakAlert)
                 }
-                ipv6Job
+                result
             }
         }
 
@@ -104,32 +121,36 @@ object IpInfoFetcher {
         }
     }
 
-    private suspend fun fetchGeoBest(time: String): Result<IpInfo> {
+    private suspend fun fetchGeoBest(context: Context, time: String): Result<IpInfo> {
+        val customUrl = MonitorPrefs.getCustomUrl(context)
+        if (customUrl.startsWith("http://") || customUrl.startsWith("https://")) {
+            val customRes = fetchFromEndpoint(context, customUrl, time)
+            if (customRes.isSuccess) return customRes
+        }
+
         if (!skipIpInfo) {
-            val primary = fetchFromEndpoint("https://ipinfo.io/json", time)
+            val primary = fetchFromEndpoint(context, "https://ipinfo.io/json", time)
             if (primary.isSuccess) return primary
             skipIpInfo = true
         }
 
-        val raced = raceEndpoints(listOf("https://ipwho.is/", "https://get.geojs.io/v1/ip/geo.json"), time)
+        val raced = raceEndpoints(context, listOf("https://ipwho.is/", "https://get.geojs.io/v1/ip/geo.json"), time)
         if (raced.isSuccess) return raced
 
         skipIpInfo = false
-        val fallback = fetchFromEndpoint("https://ipinfo.io/json", time)
+        val fallback = fetchFromEndpoint(context, "https://ipinfo.io/json", time)
         if (fallback.isSuccess) return fallback
 
-        return fetchFromEndpoint("https://api.ipify.org?format=json", time)
+        return fetchFromEndpoint(context, "https://api.ipify.org?format=json", time)
     }
 
-    private suspend fun raceEndpoints(urls: List<String>, time: String): Result<IpInfo> = coroutineScope {
-        val deferreds = urls.map { url -> async { fetchFromEndpoint(url, time) } }
+    private suspend fun raceEndpoints(context: Context, urls: List<String>, time: String): Result<IpInfo> = coroutineScope {
+        val deferreds = urls.map { url -> async { fetchFromEndpoint(context, url, time) } }
         var lastErr: Throwable = IllegalStateException("All GeoIP endpoints failed")
         val remaining = deferreds.toMutableList()
 
         while (remaining.isNotEmpty()) {
-            val winner = select {
-                remaining.forEach { d -> d.onAwait { d to it } }
-            }
+            val winner = select { remaining.forEach { d -> d.onAwait { d to it } } }
             remaining.remove(winner.first)
             if (winner.second.isSuccess) {
                 remaining.forEach { it.cancel() }
@@ -143,9 +164,7 @@ object IpInfoFetcher {
 
     private fun fetchIpv6Only(): String? = runCatching {
         val conn = (URL("https://api6.ipify.org?format=json").openConnection() as HttpURLConnection).apply {
-            requestMethod = "GET"
-            connectTimeout = 3_000
-            readTimeout = 3_000
+            requestMethod = "GET"; connectTimeout = 3_000; readTimeout = 3_000
         }
         try {
             if (conn.responseCode != HttpURLConnection.HTTP_OK) return@runCatching null
@@ -156,35 +175,43 @@ object IpInfoFetcher {
         }
     }.getOrNull()
 
-    private fun fetchFromEndpoint(endpoint: String, time: String): Result<IpInfo> = runCatching {
+    private fun fetchFromEndpoint(context: Context, endpoint: String, time: String): Result<IpInfo> = runCatching {
         val conn = (URL(endpoint).openConnection() as HttpURLConnection).apply {
-            requestMethod = "GET"
-            connectTimeout = 7_000
-            readTimeout = 7_000
-            instanceFollowRedirects = true
-            setRequestProperty("Accept", "application/json")
-            setRequestProperty("User-Agent", "curl/8.5.0")
+            requestMethod = "GET"; connectTimeout = 7_000; readTimeout = 7_000; instanceFollowRedirects = true
+            setRequestProperty("Accept", "application/json"); setRequestProperty("User-Agent", "curl/8.5.0")
         }
         try {
             if (conn.responseCode != HttpURLConnection.HTTP_OK) throw IllegalStateException("HTTP ${conn.responseCode}")
             val json = JSONObject(conn.inputStream.bufferedReader().use { it.readText() })
-            val ip = json.optString("ip", "").trim()
+            val ip = json.optString("ip", "").ifBlank { json.optString("query", "") }.trim()
             if (ip.isBlank() || ip.length > 45) throw IllegalStateException("Invalid IP")
 
+            val rawCountry = json.optString("country", "").trim()
             val code = json.optString("country_code", "").trim()
-                .ifBlank { json.optString("country", "").trim().takeIf { it.length == 2 } ?: "" }
+                .ifBlank { json.optString("countryCode", "").trim() }
+                .ifBlank { rawCountry.takeIf { it.length == 2 } ?: "" }
             val fullCountry = when {
                 code.length == 2 -> Locale("", code).getDisplayCountry(Locale.ENGLISH).ifBlank { code }
-                json.optString("country", "").trim().length > 2 -> json.optString("country", "").trim()
-                else -> "Unknown Country"
+                rawCountry.length > 2 -> rawCountry
+                else -> "Unknown"
+            }
+
+            val countryDisplay = when (MonitorPrefs.getCountryMode(context)) {
+                "code" -> code.ifBlank { fullCountry }
+                "hide" -> ""
+                else -> fullCountry
             }
 
             val city = json.optString("city", "").trim()
-            val region = json.optString("region", "").trim()
-            val org = json.optString("organization_name", "").trim().ifBlank { json.optString("org", "").trim() }
-            val place = city.ifBlank { region }.ifBlank { org }.ifBlank { fullCountry }
+            val region = json.optString("region", "").ifBlank { json.optString("regionName", "") }.trim()
+            val org = json.optString("organization_name", "").ifBlank { json.optString("org", "") }.trim()
+            val placeDisplay = when (MonitorPrefs.getPlaceMode(context)) {
+                "city" -> city.ifBlank { "Unknown" }
+                "hide" -> ""
+                else -> city.ifBlank { region }.ifBlank { org }.ifBlank { fullCountry }
+            }
 
-            IpInfo(ip = ip, place = place, country = fullCountry, ipv6 = null, updatedAt = time)
+            IpInfo(ip = ip, place = placeDisplay, country = countryDisplay, ipv6 = null, updatedAt = time)
         } finally {
             conn.disconnect()
         }

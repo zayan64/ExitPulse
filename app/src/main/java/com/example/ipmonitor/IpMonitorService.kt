@@ -44,14 +44,12 @@ class IpMonitorService : Service() {
     private val vpnCallback = object : ConnectivityManager.NetworkCallback() {
         override fun onAvailable(network: Network) {
             wasVpnActive = true
-            _vpnActive.value = true
             clearLeakAlertNotification()
             scheduleImmediateCheck(leakAlert = false)
         }
 
         override fun onLost(network: Network) {
             val stillOnVpn = checkVpnActive()
-            _vpnActive.value = stillOnVpn
             if (wasVpnActive && !stillOnVpn && MonitorPrefs.isLeakAlertEnabled(applicationContext)) {
                 wasVpnActive = false
                 fireLeakAlertNotification()
@@ -69,7 +67,6 @@ class IpMonitorService : Service() {
         super.onCreate()
         createNotificationChannels()
         wasVpnActive = checkVpnActive()
-        _vpnActive.value = wasVpnActive
         registerNetworkWatchers()
     }
 
@@ -137,20 +134,20 @@ class IpMonitorService : Service() {
             var currentAlert = leakAlert
             while (isActive) {
                 val intervalMs = MonitorPrefs.getIntervalMs(applicationContext)
-                val vpnNow = checkVpnActive()
-                _vpnActive.value = vpnNow
-                if (vpnNow) currentAlert = false
+                if (checkVpnActive()) currentAlert = false
 
                 val result = IpInfoFetcher.fetchAndUpdateWidgets(applicationContext, leakAlert = currentAlert)
                 val statusText = result.fold(
                     onSuccess = {
-                        val v6Note = if (it.ipv6 != null) " • IPv6: ${it.ipv6}" else ""
-                        "${it.ip} (${it.place}, ${it.country})$v6Note • ${it.updatedAt}"
+                        val loc = listOf(it.place, it.country).filter { s -> s.isNotBlank() }.distinct().joinToString(", ")
+                        val locPart = if (loc.isNotBlank()) " ($loc)" else ""
+                        val v6Part = if (it.ipv6 != null) " • IPv6: ${it.ipv6}" else ""
+                        "${it.ip}$locPart$v6Part • ${it.updatedAt}"
                     },
                     onFailure = { "Error: ${it.message ?: "Offline"}" }
                 )
                 _lastStatus.value = statusText
-                updateNotification(if (currentAlert) "VPN DROPPED • $statusText" else statusText)
+                updateNotification(if (currentAlert) "ALERT • $statusText" else statusText)
                 delay(intervalMs)
             }
         }
@@ -165,8 +162,8 @@ class IpMonitorService : Service() {
             }
         )
         mgr.createNotificationChannel(
-            NotificationChannel(ALERT_CHANNEL_ID, "VPN / Tor Drop Alerts", NotificationManager.IMPORTANCE_HIGH).apply {
-                description = "High-priority alert when VPN or Tor disconnects"
+            NotificationChannel(ALERT_CHANNEL_ID, "Connection Drop Alerts", NotificationManager.IMPORTANCE_HIGH).apply {
+                description = "High-priority alert when a network tunnel disconnects"
             }
         )
     }
@@ -177,8 +174,8 @@ class IpMonitorService : Service() {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
         val alert = NotificationCompat.Builder(this, ALERT_CHANNEL_ID)
-            .setContentTitle("VPN / Tor Disconnected")
-            .setContentText("Your tunnel dropped. Traffic may be exposed to your ISP.")
+            .setContentTitle("Connection Changed")
+            .setContentText("Network tunnel dropped. Check your current exit IP.")
             .setSmallIcon(R.drawable.ic_refresh)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setAutoCancel(true)
@@ -236,9 +233,6 @@ class IpMonitorService : Service() {
 
         private val _isRunning = MutableStateFlow(false)
         val isRunning = _isRunning.asStateFlow()
-
-        private val _vpnActive = MutableStateFlow(false)
-        val vpnActive = _vpnActive.asStateFlow()
 
         private val _lastStatus = MutableStateFlow("Tap Refresh Now or Start Monitor")
         val lastStatus = _lastStatus.asStateFlow()
