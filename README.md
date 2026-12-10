@@ -5,7 +5,7 @@ A lightweight, ad-free Android home screen widget built with **Jetpack Glance** 
 ## Features
 - **Responsive Widget (`1x2`, `2x1`, `2x2`):** Displays your public exit IP, city/region (or ISP fallback), full country name, and last updated timestamp (`HH:mm:ss`).
 - **Instant Drop Detection:** Uses Android's `ConnectivityManager` network callback to refresh immediately whenever a VPN or Tor tunnel connects or disconnects.
-- **Configurable Polling Interval:** Set a custom interval from `1 second` up to `24 hours` with separate Hours, Minutes, and Seconds sliders.
+- **Configurable Polling Interval:** Set a custom interval from `1 second` up to `59 minutes 59 seconds` with Minutes and Seconds sliders.
 - **Tor-Friendly Fallbacks & Caching:** Automatically remembers the last working GeoIP endpoint to avoid repeated `403` delays on Tor exit nodes, with a `city → region → org → country` fallback chain so it never shows `Unknown`.
 - **Manual Refresh & Notification:** Refresh directly from the widget, or track your live exit IP in the persistent foreground notification.
 

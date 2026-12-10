@@ -100,9 +100,8 @@ private fun MonitorControlScreen() {
     val isRunning by IpMonitorService.isRunning.collectAsState()
     val lastStatus by IpMonitorService.lastStatus.collectAsState()
 
-    val initSec = (MonitorPrefs.getIntervalMs(context) / 1000L).toInt().coerceIn(1, 86_400)
-    var hours by remember { mutableIntStateOf(initSec / 3600) }
-    var mins by remember { mutableIntStateOf((initSec % 3600) / 60) }
+    val initSec = (MonitorPrefs.getIntervalMs(context) / 1000L).toInt().coerceIn(1, 3599)
+    var mins by remember { mutableIntStateOf(initSec / 60) }
     var secs by remember { mutableIntStateOf(initSec % 60) }
     val pm = remember { context.getSystemService(PowerManager::class.java) }
     var batteryOk by remember { mutableStateOf(pm?.isIgnoringBatteryOptimizations(context.packageName) ?: true) }
@@ -123,8 +122,8 @@ private fun MonitorControlScreen() {
     var errorMsg by remember { mutableStateOf<String?>(null) }
 
     fun persistInterval() {
-        if (hours == 0 && mins == 0 && secs == 0) secs = 1
-        val intervalSeconds = (hours * 3600L + mins * 60L + secs).coerceIn(1L, 86_400L)
+        if (mins == 0 && secs == 0) secs = 1
+        val intervalSeconds = (mins * 60L + secs).coerceIn(1L, 3599L)
         MonitorPrefs.setIntervalMs(context, intervalSeconds * 1000L)
         IpMonitorService.restartIfRunning(context)
     }
@@ -173,7 +172,7 @@ private fun MonitorControlScreen() {
                 }
             }
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                val totalSec = (hours * 3600 + mins * 60 + secs).coerceIn(1, 86_400)
+                val totalSec = (mins * 60 + secs).coerceIn(1, 3599)
                 Text(
                     "Refresh Interval",
                     style = MaterialTheme.typography.titleMedium,
@@ -190,8 +189,6 @@ private fun MonitorControlScreen() {
                     ) {
                         Text("Selected Interval", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.Center) {
-                            Text(hours.toString().padStart(2, '0'), style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.SemiBold)
-                            Text("h  :  ", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             Text(mins.toString().padStart(2, '0'), style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.SemiBold)
                             Text("m  :  ", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             Text(secs.toString().padStart(2, '0'), style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.SemiBold)
@@ -206,22 +203,10 @@ private fun MonitorControlScreen() {
                 }
 
                 IntervalPartSlider(
-                    label = "Hours",
-                    value = hours,
-                    valueRange = 0f..24f,
-                    steps = 23,
-                    onValueChange = {
-                        hours = it
-                        if (hours == 24) { mins = 0; secs = 0 }
-                    },
-                    onValueChangeFinished = { persistInterval() }
-                )
-                IntervalPartSlider(
                     label = "Minutes",
                     value = mins,
                     valueRange = 0f..59f,
                     steps = 58,
-                    enabled = hours < 24,
                     onValueChange = { mins = it },
                     onValueChangeFinished = { persistInterval() }
                 )
@@ -230,7 +215,6 @@ private fun MonitorControlScreen() {
                     value = secs,
                     valueRange = 0f..59f,
                     steps = 58,
-                    enabled = hours < 24,
                     onValueChange = { secs = it },
                     onValueChangeFinished = { persistInterval() }
                 )
@@ -311,9 +295,6 @@ private fun MonitorControlScreen() {
                 }
             }
 
-            TextButton(onClick = {
-                runCatching { context.startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)) }
-            }) { Text("Battery settings (set Unrestricted for 24/7 polling)") }
 
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Button(
@@ -342,8 +323,7 @@ private fun MonitorControlScreen() {
                                 onSuccess = {
                                     val loc = listOf(it.place, it.country).filter { s -> s.isNotBlank() }.distinct().joinToString(", ")
                                     val locPart = if (loc.isNotBlank()) " ($loc)" else ""
-                                    val v6 = if (it.ipv6 != null) " • IPv6: ${it.ipv6}" else ""
-                                    "${it.ip}$locPart$v6 • ${it.updatedAt} • ${it.latencyMs}ms"
+                                    "${it.ip}$locPart • ${it.updatedAt} • ${it.latencyMs}ms"
                                 },
                                 onFailure = { "Error: ${it.message ?: "Offline"}" }
                             ))
