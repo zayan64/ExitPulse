@@ -6,10 +6,13 @@ import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.glance.appwidget.GlanceAppWidgetManager
 import androidx.glance.appwidget.state.updateAppWidgetState
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.selects.select
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -20,6 +23,8 @@ import java.net.URL
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicReference
 
 data class IpInfo(
     val ip: String,
@@ -95,7 +100,7 @@ object MonitorPrefs {
 
 object IpInfoFetcher {
     private val fetchMutex = Mutex()
-    @Volatile private var skipIpInfo = false
+    private val raceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     suspend fun fetchAndUpdateWidgets(context: Context, leakAlert: Boolean = false): Result<IpInfo> =
         fetchMutex.withLock {
@@ -112,7 +117,7 @@ object IpInfoFetcher {
                     val geoResult = fetchGeoBest(appContext, time, customUrl)
                     val ms = (android.os.SystemClock.elapsedRealtime() - t0).coerceAtLeast(1L)
                     val v6 = runCatching { v6Deferred?.await() }.getOrNull()
-                    geoResult.map { it.copy(ipv6 = v6, latencyMs = ms) }
+                    geoResult.map { it.copy(ipv6 = v6?.takeIf { addr -> addr != it.ip }, latencyMs = ms) }
                 }
 
                 result.onSuccess { info ->
@@ -158,22 +163,21 @@ object IpInfoFetcher {
         return fetchFromEndpoint(context, "https://api.ipify.org?format=json", time)
     }
 
-    private suspend fun raceEndpoints(context: Context, urls: List<String>, time: String): Result<IpInfo> = coroutineScope {
-        val deferreds = urls.map { url -> async { fetchFromEndpoint(context, url, time) } }
-        var lastErr: Throwable = IllegalStateException("All GeoIP endpoints failed")
-        val remaining = deferreds.toMutableList()
-
-        while (remaining.isNotEmpty()) {
-            val winner = select { remaining.forEach { d -> d.onAwait { d to it } } }
-            remaining.remove(winner.first)
-            if (winner.second.isSuccess) {
-                remaining.forEach { it.cancel() }
-                return@coroutineScope winner.second
-            } else {
-                lastErr = winner.second.exceptionOrNull() ?: lastErr
+    private suspend fun raceEndpoints(context: Context, urls: List<String>, time: String): Result<IpInfo> {
+        val winner = CompletableDeferred<Result<IpInfo>>()
+        val remaining = AtomicInteger(urls.size)
+        val lastErr = AtomicReference<Throwable>(IllegalStateException("All GeoIP endpoints failed"))
+        urls.forEach { url ->
+            raceScope.launch {
+                val res = fetchFromEndpoint(context, url, time)
+                if (res.isSuccess) winner.complete(res)
+                else {
+                    res.exceptionOrNull()?.let { lastErr.set(it) }
+                    if (remaining.decrementAndGet() == 0) winner.complete(Result.failure(lastErr.get()))
+                }
             }
         }
-        Result.failure(lastErr)
+        return winner.await()
     }
 
     private fun fetchIpv6Only(): String? = runCatching {
