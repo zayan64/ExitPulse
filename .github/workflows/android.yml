@@ -21,7 +21,15 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.10.2'
+      - name: Decode Release Keystore
+        if: ${{ secrets.KEYSTORE_B64 != '' }}
+        run: echo "${{ secrets.KEYSTORE_B64 }}" | base64 -d > app/release.keystore
       - name: Build Release APK
+        env:
+          KEYSTORE_FILE: ${{ secrets.KEYSTORE_B64 != '' && 'release.keystore' || '' }}
+          KEYSTORE_PASS: ${{ secrets.KEYSTORE_PASS }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASS: ${{ secrets.KEY_PASS }}
         run: gradle assembleRelease --no-daemon
       - uses: actions/upload-artifact@v4
         with:

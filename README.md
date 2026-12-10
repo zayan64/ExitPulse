@@ -1,21 +1,18 @@
 # ExitPulse
 
-A lightweight, ad-free Android home screen widget built with **Jetpack Glance** and **Material You** for monitoring your active VPN or Tor (Orbot) connection.
+Lightweight Android exit-IP, GeoIP, and connection watchdog with home-screen widgets and a persistent foreground monitor.
 
 ## Features
-- **Responsive Widget (`1x2`, `2x1`, `2x2`):** Displays your public exit IP, city/region (or ISP fallback), full country name, and last updated timestamp (`HH:mm:ss`).
-- **Instant Drop Detection:** Uses Android's `ConnectivityManager` network callback to refresh immediately whenever a VPN or Tor tunnel connects or disconnects.
-- **Configurable Polling Interval:** Set a custom interval from `1 second` up to `59 minutes 59 seconds` with Minutes and Seconds sliders.
-- **Tor-Friendly Fallbacks & Caching:** Automatically remembers the last working GeoIP endpoint to avoid repeated `403` delays on Tor exit nodes, with a `city → region → org → country` fallback chain so it never shows `Unknown`.
-- **Manual Refresh & Notification:** Refresh directly from the widget, or track your live exit IP in the persistent foreground notification.
+- **Live Exit IP & GeoIP:** Races fast anycast GeoIP endpoints (`ip.sb`, `geojs.io`, `ipinfo.io`, `ipwho.is`) with HTTP keep-alive socket reuse and sub-second IPv6 handling.
+- **Brushed-Metal UI:** Dark Metal by default with a top-bar Sun/Moon toggle for Light Metal.
+- **Custom Polling Interval:** `1s` to `59m 59s` via precision sliders.
+- **Widgets & Notification:** Home-screen widget + persistent status notification with latency (`ms`) readout.
+- **Configurable Display:** Preset or custom GeoIP URL, 12h/24h time format, country and city/place display modes.
 
-## Privacy
-- **No analytics, no tracking, and no GPS / Android location permissions.**
-- Location is estimated solely from your current exit IP by querying public GeoIP APIs in order:
-  1. `https://ipinfo.io/json`
-  2. `https://ipwho.is/`
-  3. `https://get.geojs.io/v1/ip/geo.json`
-  4. `https://api.ipify.org?format=json`
-
-## Building
-Open the project in Android Studio and build, or grab the latest APK from the **Actions** tab (`Build Android APK` → **Artifacts** → `ip-monitor-debug-apk`).
+## Build & Signing (GitHub Actions)
+Builds automatically via `.github/workflows/android.yml` (`gradle assembleRelease`).
+To sign release APKs with a persistent key so updates install in-place, add these repository secrets under **Settings → Secrets and variables → Actions**:
+- `KEYSTORE_B64` — base64-encoded PKCS12/JKS keystore
+- `KEYSTORE_PASS` — keystore password
+- `KEY_ALIAS` — key alias
+- `KEY_PASS` — key password
