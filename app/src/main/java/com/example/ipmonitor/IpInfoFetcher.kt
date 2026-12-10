@@ -47,6 +47,8 @@ object IpWidgetKeys {
     val COUNTRY = stringPreferencesKey("country")
     val UPDATED_AT = stringPreferencesKey("updated_at")
     val LATENCY_MS = longPreferencesKey("latency_ms")
+    val IPV6 = stringPreferencesKey("ipv6")
+    val DARK_METAL = booleanPreferencesKey("dark_metal")
     val LEAK_ALERT = booleanPreferencesKey("leak_alert")
 }
 
@@ -141,7 +143,7 @@ object IpInfoFetcher {
                 }
 
                 result.onSuccess { info ->
-                    saveToWidgets(appContext, info.ip, info.place, info.country, info.updatedAt, info.latencyMs, leakAlert)
+                    saveToWidgets(appContext, info.ip, info.place, info.country, info.updatedAt, info.latencyMs, leakAlert, info.ipv6.orEmpty())
                 }.onFailure { err ->
                     val shortErr = (err.message ?: "Offline").take(28)
                     saveToWidgets(appContext, "Offline / Error", shortErr, "", time, 0L, leakAlert)
@@ -149,6 +151,19 @@ object IpInfoFetcher {
                 result
             }
         }
+
+    suspend fun syncWidgetTheme(context: Context, isDark: Boolean) {
+        runCatching {
+            val appCtx = context.applicationContext
+            val manager = GlanceAppWidgetManager(appCtx)
+            manager.getGlanceIds(IpWidget::class.java).forEach { id ->
+                updateAppWidgetState(appCtx, id) { prefs ->
+                    prefs[IpWidgetKeys.DARK_METAL] = isDark
+                }
+                IpWidget().update(appCtx, id)
+            }
+        }
+    }
 
     suspend fun markWidgetLeakAlert(context: Context, isAlert: Boolean) {
         runCatching {
@@ -282,7 +297,7 @@ object IpInfoFetcher {
         }
 
     private suspend fun saveToWidgets(
-        context: Context, ip: String, location: String, country: String, updatedAt: String, latencyMs: Long, leakAlert: Boolean
+        context: Context, ip: String, location: String, country: String, updatedAt: String, latencyMs: Long, leakAlert: Boolean, ipv6: String = ""
     ) {
         runCatching {
             val manager = GlanceAppWidgetManager(context)
@@ -295,6 +310,7 @@ object IpInfoFetcher {
                     prefs[IpWidgetKeys.COUNTRY] = country
                     prefs[IpWidgetKeys.UPDATED_AT] = updatedAt
                     prefs[IpWidgetKeys.LATENCY_MS] = latencyMs
+                    prefs[IpWidgetKeys.IPV6] = ipv6
                     prefs[IpWidgetKeys.LEAK_ALERT] = leakAlert
                 }
                 IpWidget().update(context, id)

@@ -112,6 +112,7 @@ class MainActivity : ComponentActivity() {
                     onToggleDark = {
                         isDark = !isDark
                         UiThemePrefs.setDark(ctx, isDark)
+                        CoroutineScope(Dispatchers.IO).launch { IpInfoFetcher.syncWidgetTheme(ctx, isDark) }
                     }
                 )
             }
