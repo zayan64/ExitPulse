@@ -12,15 +12,27 @@ android {
         applicationId = "com.example.ipmonitor"
         minSdk = 26
         targetSdk = 35
-        versionCode = 7
-        versionName = "2.5"
+        versionCode = 8
+        versionName = "3.0"
     }
 
+    signingConfigs {
+        create("release") {
+            val ks = file("release.keystore")
+            if (ks.exists() && !System.getenv("KEYSTORE_PASS").isNullOrBlank()) {
+                storeFile = ks
+                storePassword = System.getenv("KEYSTORE_PASS")
+                keyAlias = System.getenv("KEY_ALIAS")
+                keyPassword = System.getenv("KEY_PASS")
+            }
+        }
+    }
     buildTypes {
         release {
             isMinifyEnabled = true
             isShrinkResources = true
-            signingConfig = signingConfigs.getByName("debug")
+            val hasKey = file("release.keystore").exists() && !System.getenv("KEYSTORE_PASS").isNullOrBlank()
+            signingConfig = if (hasKey) signingConfigs.getByName("release") else signingConfigs.getByName("debug")
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"

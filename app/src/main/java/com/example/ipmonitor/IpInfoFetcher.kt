@@ -16,6 +16,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URI
@@ -142,25 +143,15 @@ object IpInfoFetcher {
         }
     }
 
-    private suspend fun fetchGeoBest(context: Context, time: String, customUrl: String): Result<IpInfo> {
-        if (customUrl.isNotBlank()) {
-            val uri = runCatching { URI(customUrl) }.getOrNull()
-            val scheme = uri?.scheme?.lowercase(Locale.US)
-            if ((scheme != "http" && scheme != "https") || uri.host.isNullOrBlank()) {
-                return Result.failure(IllegalArgumentException("Invalid custom URL"))
-            }
-            return fetchFromEndpoint(context, customUrl, time)
-        }
-
-        val raced = raceEndpoints(context, listOf("https://api.ip.sb/geoip", "https://get.geojs.io/v1/ip/geo.json"), time)
-        if (raced.isSuccess) return raced
-
-        val secondary = fetchFromEndpoint(context, "https://ipwho.is/", time)
-        if (secondary.isSuccess) return secondary
-        val fallback = fetchFromEndpoint(context, "https://ipinfo.io/json", time)
-        if (fallback.isSuccess) return fallback
-
-        return fetchFromEndpoint(context, "https://api.ipify.org?format=json", time)
+    private suspend fun fetchGeoBest(context: Context, time: String): Result<IpInfo> {
+        val customUrl = MonitorPrefs.getCustomUrl(context)
+        if (customUrl.isNotBlank()) return fetchFromEndpoint(context, customUrl, time)
+        return raceEndpoints(context, listOf(
+            "https://api.ip.sb/geoip",
+            "https://get.geojs.io/v1/ip/geo.json",
+            "https://ipinfo.io/json",
+            "https://ipwho.is/"
+        ), time)
     }
 
     private suspend fun raceEndpoints(context: Context, urls: List<String>, time: String): Result<IpInfo> {
@@ -182,84 +173,54 @@ object IpInfoFetcher {
 
     private fun fetchIpv6Only(): String? = runCatching {
         val conn = (URL("https://api6.ipify.org?format=json").openConnection() as HttpURLConnection).apply {
-            requestMethod = "GET"; connectTimeout = 3_000; readTimeout = 3_000
+            requestMethod = "GET"; connectTimeout = 1_200; readTimeout = 1_200
+            setRequestProperty("Connection", "keep-alive")
         }
-        try {
-            if (conn.responseCode != HttpURLConnection.HTTP_OK) return@runCatching null
-            val ip = JSONObject(conn.inputStream.bufferedReader().use { it.readText() }).optString("ip", "").trim()
-            ip.takeIf { it.contains(":") }
-        } finally {
-            conn.disconnect()
-        }
-    }.getOrNull()
+        if (conn.responseCode != HttpURLConnection.HTTP_OK) { conn.disconnect(); return@runCatching null }
+        val ip = JSONObject(conn.inputStream.bufferedReader().use { it.readText() }).optString("ip", "").trim()
+        ip.takeIf { it.contains(":") }
+    }.getOrNull().getOrNull()
 
     private fun fetchFromEndpoint(context: Context, endpoint: String, time: String): Result<IpInfo> = runCatching {
+        val t0 = android.os.SystemClock.elapsedRealtime()
         val conn = (URL(endpoint).openConnection() as HttpURLConnection).apply {
-            requestMethod = "GET"; connectTimeout = 7_000; readTimeout = 7_000; instanceFollowRedirects = true
-            setRequestProperty("Accept", "application/json"); setRequestProperty("User-Agent", "curl/8.5.0")
+            requestMethod = "GET"; connectTimeout = 4_000; readTimeout = 4_000; instanceFollowRedirects = true
+            setRequestProperty("Accept", "application/json")
+            setRequestProperty("User-Agent", "curl/8.5.0")
+            setRequestProperty("Connection", "keep-alive")
         }
-        try {
-            if (conn.responseCode !in 200..299) throw IllegalStateException("HTTP ${conn.responseCode}")
-            val body = conn.inputStream.bufferedReader().use { it.readText() }.trim()
-            val json = if (body.startsWith("{")) JSONObject(body) else null
-            val ip = if (json != null) {
-                json.optString("ip", "").ifBlank { json.optString("query", "") }.trim()
-            } else {
-                body.lineSequence().firstOrNull()?.trim().orEmpty()
-            }
-            if (ip.isBlank() || ip.length > 45 || !ip.matches(Regex("[0-9a-fA-F:.]+")) || (!ip.contains('.') && !ip.contains(':'))) {
-                throw IllegalStateException("Invalid IP")
-            }
-
-            val rawCountry = json?.optString("country", "")?.trim().orEmpty()
-            val code = json?.optString("country_code", "")?.trim().orEmpty()
-                .ifBlank { json?.optString("countryCode", "")?.trim().orEmpty() }
-                .ifBlank { rawCountry.takeIf { it.length == 2 }.orEmpty() }
-            val fullCountry = when {
-                code.length == 2 -> Locale("", code).getDisplayCountry(Locale.ENGLISH).ifBlank { code }
-                rawCountry.length > 2 -> rawCountry
-                else -> ""
-            }
-
-            val countryDisplay = when (MonitorPrefs.getCountryMode(context)) {
-                "code" -> code.ifBlank { fullCountry }
-                "hide" -> ""
-                else -> fullCountry
-            }
-
-            val city = json?.optString("city", "")?.trim().orEmpty()
-            val region = json?.optString("region", "")?.ifBlank { json?.optString("regionName", "") }?.ifBlank { json?.optString("region_name", "") }?.trim().orEmpty()
-            val org = json?.optString("organization_name", "")?.ifBlank { json?.optString("organization", "") }?.ifBlank { json?.optString("org", "") }?.trim().orEmpty()
-            val placeDisplay = when (MonitorPrefs.getPlaceMode(context)) {
-                "city" -> city
-                "hide" -> ""
-                else -> city.ifBlank { region }.ifBlank { org }.ifBlank { fullCountry }
-            }
-
-            IpInfo(ip = ip, place = placeDisplay, country = countryDisplay, ipv6 = null, updatedAt = time)
-        } finally {
+        if (conn.responseCode != HttpURLConnection.HTTP_OK) {
+            val code = conn.responseCode
             conn.disconnect()
+            throw IllegalStateException("HTTP $code")
         }
-    }
+        val body = conn.inputStream.bufferedReader().use { it.readText() }
+        val ms = (android.os.SystemClock.elapsedRealtime() - t0).coerceAtLeast(1L)
+        val json = JSONObject(body)
+        val ip = json.optString("ip", "").ifBlank { json.optString("query", "") }.trim()
+        if (ip.isBlank() || ip.length > 45) throw IllegalStateException("Invalid IP")
 
-    private suspend fun saveToWidgets(
-        context: Context, ip: String, location: String, country: String, updatedAt: String, latencyMs: Long, leakAlert: Boolean
-    ) {
-        runCatching {
-            val manager = GlanceAppWidgetManager(context)
-            val ids = manager.getGlanceIds(IpWidget::class.java)
-            if (ids.isEmpty()) return
-            ids.forEach { id ->
-                updateAppWidgetState(context, id) { prefs ->
-                    prefs[IpWidgetKeys.IP] = ip
-                    prefs[IpWidgetKeys.LOCATION] = location
-                    prefs[IpWidgetKeys.COUNTRY] = country
-                    prefs[IpWidgetKeys.UPDATED_AT] = updatedAt
-                    prefs[IpWidgetKeys.LATENCY_MS] = latencyMs
-                    prefs[IpWidgetKeys.LEAK_ALERT] = leakAlert
-                }
-                IpWidget().update(context, id)
-            }
+        val rawCountry = json.optString("country", "").trim()
+        val code = json.optString("country_code", "").trim()
+            .ifBlank { json.optString("countryCode", "").trim() }
+            .ifBlank { rawCountry.takeIf { it.length == 2 } ?: "" }
+        val fullCountry = when {
+            code.length == 2 -> Locale("", code).getDisplayCountry(Locale.ENGLISH).ifBlank { code }
+            rawCountry.length > 2 -> rawCountry
+            else -> "Unknown"
         }
+        val countryDisplay = when (MonitorPrefs.getCountryMode(context)) {
+            "code" -> code.ifBlank { fullCountry }
+            "hide" -> ""
+            else -> fullCountry
+        }
+        val city = json.optString("city", "").trim()
+        val region = json.optString("region", "").ifBlank { json.optString("regionName", "") }.trim()
+        val org = json.optString("organization_name", "").ifBlank { json.optString("org", "") }.trim()
+        val placeDisplay = when (MonitorPrefs.getPlaceMode(context)) {
+            "city" -> city.ifBlank { "Unknown" }
+            "hide" -> ""
+            else -> city.ifBlank { region }.ifBlank { org }.ifBlank { fullCountry }
+        }
+        IpInfo(ip = ip, place = placeDisplay, country = countryDisplay, ipv6 = null, updatedAt = time, latencyMs = ms)
     }
-}
