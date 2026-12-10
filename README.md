@@ -4,7 +4,7 @@ A lightweight Android **exit-IP, GeoIP, and connection watchdog** with home-scre
 
 | App | Home-Screen Widget |
 | :---: | :---: |
-| <img src="docs/app.png" width="260" alt="ExitPulse App" /> | <img src="docs/widget.png" width="260" alt="ExitPulse Widget" /> |
+| <img src="https://raw.githubusercontent.com/zayan64/ip-monitor-widget-app/main/docs/app.png" width="260" alt="ExitPulse App" /> | <img src="https://raw.githubusercontent.com/zayan64/ip-monitor-widget-app/main/docs/widget.png" width="260" alt="ExitPulse Widget" /> |
 
 ## Download & Install
 1. Download the latest `ExitPulse-v*.apk` from [Releases](../../releases).
