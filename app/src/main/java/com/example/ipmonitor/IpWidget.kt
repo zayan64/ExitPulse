@@ -2,7 +2,6 @@ package com.example.ipmonitor
 
 import android.content.Context
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -40,7 +39,6 @@ import androidx.glance.layout.width
 import androidx.glance.text.FontWeight
 import androidx.glance.text.Text
 import androidx.glance.text.TextStyle
-import androidx.glance.unit.ColorProvider
 
 class IpWidget : GlanceAppWidget() {
     override val sizeMode = SizeMode.Responsive(
@@ -62,40 +60,11 @@ private fun IpWidgetContent() {
     val latencyMs = prefs[IpWidgetKeys.LATENCY_MS] ?: 0L
     val ipv6 = prefs[IpWidgetKeys.IPV6] ?: ""
     val leakAlert = prefs[IpWidgetKeys.LEAK_ALERT] ?: false
-    val isDark = prefs[IpWidgetKeys.DARK_METAL] ?: true
-
-    val bg = ColorProvider(
-        when {
-            leakAlert && isDark -> Color(0xFF450A0A)
-            leakAlert -> Color(0xFFFEE2E2)
-            isDark -> Color(0xFF181D24)
-            else -> Color(0xFFE5EAF0)
-        }
-    )
-    val fg = ColorProvider(
-        when {
-            leakAlert && isDark -> Color(0xFFFECACA)
-            leakAlert -> Color(0xFF7F1D1D)
-            isDark -> Color(0xFFF1F5F9)
-            else -> Color(0xFF0F172A)
-        }
-    )
-    val sub = ColorProvider(
-        when {
-            leakAlert && isDark -> Color(0xFFFCA5A5)
-            leakAlert -> Color(0xFF991B1B)
-            isDark -> Color(0xFF94A3B8)
-            else -> Color(0xFF475569)
-        }
-    )
-    val accent = ColorProvider(
-        when {
-            leakAlert -> Color(0xFFEF4444)
-            isDark -> Color(0xFF38BDF8)
-            else -> Color(0xFF0284C7)
-        }
-    )
-    val onAccent = ColorProvider(if (isDark && !leakAlert) Color(0xFF0B1117) else Color(0xFFFFFFFF))
+    val bg = if (leakAlert) GlanceTheme.colors.errorContainer else GlanceTheme.colors.surface
+    val fg = if (leakAlert) GlanceTheme.colors.onErrorContainer else GlanceTheme.colors.onSurface
+    val sub = if (leakAlert) GlanceTheme.colors.onErrorContainer else GlanceTheme.colors.onSurfaceVariant
+    val accent = if (leakAlert) GlanceTheme.colors.error else GlanceTheme.colors.primary
+    val onAccent = if (leakAlert) GlanceTheme.colors.onError else GlanceTheme.colors.onPrimary
 
     val size = LocalSize.current
     val isNarrow = size.width < 105.dp
@@ -174,7 +143,7 @@ private fun IpWidgetContent() {
 }
 
 @Composable
-private fun RefreshButton(sizeDp: Int, bg: ColorProvider, tint: ColorProvider) {
+private fun RefreshButton(sizeDp: Int, bg: androidx.glance.unit.ColorProvider, tint: androidx.glance.unit.ColorProvider) {
     Box(
         modifier = GlanceModifier.size(sizeDp.dp).background(bg).cornerRadius((sizeDp / 2).dp)
             .clickable(actionRunCallback<RefreshAction>()),
