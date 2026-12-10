@@ -139,6 +139,16 @@ private fun MonitorControlScreen() {
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f))
                 ) {
                     Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Text("GeoIP Source", style = MaterialTheme.typography.labelLarge)
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            MonitorPrefs.GEOIP_PRESETS.forEach { (url, label) ->
+                                FilterChip(
+                                    selected = customUrl.trim() == url,
+                                    onClick = { customUrl = url; MonitorPrefs.setCustomUrl(context, url) },
+                                    label = { Text(label) }
+                                )
+                            }
+                        }
                         val tUrl = customUrl.trim()
                         val urlErr = if (tUrl.isNotBlank() && !tUrl.startsWith("http://") && !tUrl.startsWith("https://")) {
                             "URL must start with http:// or https://"
@@ -225,7 +235,7 @@ private fun MonitorControlScreen() {
                                     val loc = listOf(it.place, it.country).filter { s -> s.isNotBlank() }.distinct().joinToString(", ")
                                     val locPart = if (loc.isNotBlank()) " ($loc)" else ""
                                     val v6 = if (it.ipv6 != null) " • IPv6: ${it.ipv6}" else ""
-                                    "${it.ip}$locPart$v6 • ${it.updatedAt}"
+                                    "${it.ip}$locPart$v6 • ${it.updatedAt} • ${it.latencyMs}ms"
                                 },
                                 onFailure = { "Error: ${it.message ?: "Offline"}" }
                             ))

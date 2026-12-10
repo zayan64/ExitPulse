@@ -2,6 +2,7 @@ package com.example.ipmonitor
 
 import android.content.Context
 import androidx.datastore.preferences.core.booleanPreferencesKey
+import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.glance.appwidget.GlanceAppWidgetManager
 import androidx.glance.appwidget.state.updateAppWidgetState
@@ -25,7 +26,8 @@ data class IpInfo(
     val place: String,
     val country: String,
     val ipv6: String?,
-    val updatedAt: String
+    val updatedAt: String,
+    val latencyMs: Long = 0L
 )
 
 object IpWidgetKeys {
@@ -33,6 +35,7 @@ object IpWidgetKeys {
     val LOCATION = stringPreferencesKey("location")
     val COUNTRY = stringPreferencesKey("country")
     val UPDATED_AT = stringPreferencesKey("updated_at")
+    val LATENCY_MS = longPreferencesKey("latency_ms")
     val LEAK_ALERT = booleanPreferencesKey("leak_alert")
 }
 
@@ -96,16 +99,18 @@ object IpInfoFetcher {
                 val customUrl = MonitorPrefs.getCustomUrl(appContext).trim()
                 val result = coroutineScope {
                     val v6Deferred = if (customUrl.isBlank()) async { fetchIpv6Only() } else null
+                    val t0 = android.os.SystemClock.elapsedRealtime()
                     val geoResult = fetchGeoBest(appContext, time, customUrl)
+                    val ms = (android.os.SystemClock.elapsedRealtime() - t0).coerceAtLeast(1L)
                     val v6 = runCatching { v6Deferred?.await() }.getOrNull()
-                    geoResult.map { it.copy(ipv6 = v6) }
+                    geoResult.map { it.copy(ipv6 = v6, latencyMs = ms) }
                 }
 
                 result.onSuccess { info ->
-                    saveToWidgets(appContext, info.ip, info.place, info.country, info.updatedAt, leakAlert)
+                    saveToWidgets(appContext, info.ip, info.place, info.country, info.updatedAt, info.latencyMs, leakAlert)
                 }.onFailure { err ->
                     val shortErr = (err.message ?: "Offline").take(28)
-                    saveToWidgets(appContext, "Offline / Error", shortErr, "", time, leakAlert)
+                    saveToWidgets(appContext, "Offline / Error", shortErr, "", time, 0L, leakAlert)
                 }
                 result
             }
@@ -133,16 +138,11 @@ object IpInfoFetcher {
             return fetchFromEndpoint(context, customUrl, time)
         }
 
-        if (!skipIpInfo) {
-            val primary = fetchFromEndpoint(context, "https://ipinfo.io/json", time)
-            if (primary.isSuccess) return primary
-            skipIpInfo = true
-        }
-
-        val raced = raceEndpoints(context, listOf("https://ipwho.is/", "https://get.geojs.io/v1/ip/geo.json"), time)
+        val raced = raceEndpoints(context, listOf("https://api.ip.sb/geoip", "https://get.geojs.io/v1/ip/geo.json"), time)
         if (raced.isSuccess) return raced
 
-        skipIpInfo = false
+        val secondary = fetchFromEndpoint(context, "https://ipwho.is/", time)
+        if (secondary.isSuccess) return secondary
         val fallback = fetchFromEndpoint(context, "https://ipinfo.io/json", time)
         if (fallback.isSuccess) return fallback
 
@@ -215,8 +215,8 @@ object IpInfoFetcher {
             }
 
             val city = json?.optString("city", "")?.trim().orEmpty()
-            val region = json?.optString("region", "")?.ifBlank { json?.optString("regionName", "") }?.trim().orEmpty()
-            val org = json?.optString("organization_name", "")?.ifBlank { json?.optString("org", "") }?.trim().orEmpty()
+            val region = json?.optString("region", "")?.ifBlank { json?.optString("regionName", "") }?.ifBlank { json?.optString("region_name", "") }?.trim().orEmpty()
+            val org = json?.optString("organization_name", "")?.ifBlank { json?.optString("organization", "") }?.ifBlank { json?.optString("org", "") }?.trim().orEmpty()
             val placeDisplay = when (MonitorPrefs.getPlaceMode(context)) {
                 "city" -> city
                 "hide" -> ""
@@ -230,7 +230,7 @@ object IpInfoFetcher {
     }
 
     private suspend fun saveToWidgets(
-        context: Context, ip: String, location: String, country: String, updatedAt: String, leakAlert: Boolean
+        context: Context, ip: String, location: String, country: String, updatedAt: String, latencyMs: Long, leakAlert: Boolean
     ) {
         runCatching {
             val manager = GlanceAppWidgetManager(context)
@@ -242,6 +242,7 @@ object IpInfoFetcher {
                     prefs[IpWidgetKeys.LOCATION] = location
                     prefs[IpWidgetKeys.COUNTRY] = country
                     prefs[IpWidgetKeys.UPDATED_AT] = updatedAt
+                    prefs[IpWidgetKeys.LATENCY_MS] = latencyMs
                     prefs[IpWidgetKeys.LEAK_ALERT] = leakAlert
                 }
                 IpWidget().update(context, id)

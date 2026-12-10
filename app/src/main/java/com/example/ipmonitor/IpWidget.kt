@@ -57,6 +57,7 @@ private fun IpWidgetContent() {
     val place = prefs[IpWidgetKeys.LOCATION] ?: "Waiting..."
     val country = prefs[IpWidgetKeys.COUNTRY] ?: ""
     val updatedAt = prefs[IpWidgetKeys.UPDATED_AT] ?: "--:--:--"
+    val latencyMs = prefs[IpWidgetKeys.LATENCY_MS] ?: 0L
     val leakAlert = prefs[IpWidgetKeys.LEAK_ALERT] ?: false
 
     val bg = if (leakAlert) GlanceTheme.colors.errorContainer else GlanceTheme.colors.surface
@@ -68,7 +69,8 @@ private fun IpWidgetContent() {
     val size = LocalSize.current
     val isNarrow = size.width < 105.dp
     val isTall = size.height >= 90.dp
-    val timeLabel = if (leakAlert) "DROP ALERT • $updatedAt" else "Updated $updatedAt"
+    val msStr = if (latencyMs > 0L) " • ${latencyMs}ms" else ""
+    val timeLabel = if (leakAlert) "DROP ALERT • $updatedAt$msStr" else "Updated $updatedAt$msStr"
     val locationLine = listOf(place, country).filter { it.isNotBlank() }.distinct().joinToString(", ")
 
     if (isNarrow) {
@@ -86,7 +88,7 @@ private fun IpWidgetContent() {
             if (country.isNotBlank() && !place.equals(country, true)) {
                 Text(country, maxLines = 1, style = TextStyle(color = sub, fontSize = 10.sp))
             }
-            Text(if (leakAlert) "ALERT" else updatedAt, maxLines = 1, style = TextStyle(color = accent, fontSize = 10.sp))
+            Text(if (leakAlert) "ALERT" else "$updatedAt$msStr", maxLines = 1, style = TextStyle(color = accent, fontSize = 10.sp))
             Spacer(modifier = GlanceModifier.height(6.dp))
             RefreshButton(28, accent, onAccent)
         }
@@ -124,7 +126,7 @@ private fun IpWidgetContent() {
                     Spacer(modifier = GlanceModifier.height(2.dp))
                     Text(locationLine, maxLines = 1, style = TextStyle(color = sub, fontSize = 11.sp))
                 }
-                Text(if (leakAlert) "DROP ALERT • $updatedAt" else updatedAt, maxLines = 1, style = TextStyle(color = accent, fontSize = 11.sp))
+                Text(if (leakAlert) "DROP ALERT • $updatedAt$msStr" else "$updatedAt$msStr", maxLines = 1, style = TextStyle(color = accent, fontSize = 11.sp))
             }
             Spacer(modifier = GlanceModifier.width(8.dp))
             RefreshButton(34, accent, onAccent)

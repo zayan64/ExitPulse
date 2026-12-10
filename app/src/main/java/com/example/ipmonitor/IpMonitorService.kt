@@ -142,7 +142,7 @@ class IpMonitorService : Service() {
                         val loc = listOf(it.place, it.country).filter { s -> s.isNotBlank() }.distinct().joinToString(", ")
                         val locPart = if (loc.isNotBlank()) " ($loc)" else ""
                         val v6Part = if (it.ipv6 != null) " • IPv6: ${it.ipv6}" else ""
-                        "${it.ip}$locPart$v6Part • ${it.updatedAt}"
+                        "${it.ip}$locPart$v6Part • ${it.updatedAt} • ${it.latencyMs}ms"
                     },
                     onFailure = { "Error: ${it.message ?: "Offline"}" }
                 )
