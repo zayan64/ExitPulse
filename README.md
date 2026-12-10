@@ -2,8 +2,8 @@
 
 A lightweight Android **exit-IP, GeoIP, and connection watchdog** with home-screen widgets and a persistent foreground monitor. Built to verify VPN, Tor, or mobile-data exit nodes at a glance with minimal battery and low latency.
 
-[docs/app.png]
-[docs/widget.png]
+![ExitPulse App](docs/app.png)
+![ExitPulse Widget](docs/widget.png)
 
 ## Download & Install
 1. Download the latest `ExitPulse-v*.apk` from [Releases](../../releases).
