@@ -14,6 +14,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.net.HttpURLConnection
+import java.net.URI
 import java.net.URL
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -92,10 +93,11 @@ object IpInfoFetcher {
                 val time = runCatching { SimpleDateFormat(pattern, Locale.getDefault()).format(Date()) }
                     .getOrElse { SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(Date()) }
 
+                val customUrl = MonitorPrefs.getCustomUrl(appContext).trim()
                 val result = coroutineScope {
-                    val v6Deferred = async { fetchIpv6Only() }
-                    val geoResult = fetchGeoBest(appContext, time)
-                    val v6 = runCatching { v6Deferred.await() }.getOrNull()
+                    val v6Deferred = if (customUrl.isBlank()) async { fetchIpv6Only() } else null
+                    val geoResult = fetchGeoBest(appContext, time, customUrl)
+                    val v6 = runCatching { v6Deferred?.await() }.getOrNull()
                     geoResult.map { it.copy(ipv6 = v6) }
                 }
 
@@ -121,11 +123,14 @@ object IpInfoFetcher {
         }
     }
 
-    private suspend fun fetchGeoBest(context: Context, time: String): Result<IpInfo> {
-        val customUrl = MonitorPrefs.getCustomUrl(context)
-        if (customUrl.startsWith("http://") || customUrl.startsWith("https://")) {
-            val customRes = fetchFromEndpoint(context, customUrl, time)
-            if (customRes.isSuccess) return customRes
+    private suspend fun fetchGeoBest(context: Context, time: String, customUrl: String): Result<IpInfo> {
+        if (customUrl.isNotBlank()) {
+            val uri = runCatching { URI(customUrl) }.getOrNull()
+            val scheme = uri?.scheme?.lowercase(Locale.US)
+            if ((scheme != "http" && scheme != "https") || uri.host.isNullOrBlank()) {
+                return Result.failure(IllegalArgumentException("Invalid custom URL"))
+            }
+            return fetchFromEndpoint(context, customUrl, time)
         }
 
         if (!skipIpInfo) {
@@ -181,19 +186,26 @@ object IpInfoFetcher {
             setRequestProperty("Accept", "application/json"); setRequestProperty("User-Agent", "curl/8.5.0")
         }
         try {
-            if (conn.responseCode != HttpURLConnection.HTTP_OK) throw IllegalStateException("HTTP ${conn.responseCode}")
-            val json = JSONObject(conn.inputStream.bufferedReader().use { it.readText() })
-            val ip = json.optString("ip", "").ifBlank { json.optString("query", "") }.trim()
-            if (ip.isBlank() || ip.length > 45) throw IllegalStateException("Invalid IP")
+            if (conn.responseCode !in 200..299) throw IllegalStateException("HTTP ${conn.responseCode}")
+            val body = conn.inputStream.bufferedReader().use { it.readText() }.trim()
+            val json = if (body.startsWith("{")) JSONObject(body) else null
+            val ip = if (json != null) {
+                json.optString("ip", "").ifBlank { json.optString("query", "") }.trim()
+            } else {
+                body.lineSequence().firstOrNull()?.trim().orEmpty()
+            }
+            if (ip.isBlank() || ip.length > 45 || !ip.matches(Regex("[0-9a-fA-F:.]+")) || (!ip.contains('.') && !ip.contains(':'))) {
+                throw IllegalStateException("Invalid IP")
+            }
 
-            val rawCountry = json.optString("country", "").trim()
-            val code = json.optString("country_code", "").trim()
-                .ifBlank { json.optString("countryCode", "").trim() }
-                .ifBlank { rawCountry.takeIf { it.length == 2 } ?: "" }
+            val rawCountry = json?.optString("country", "")?.trim().orEmpty()
+            val code = json?.optString("country_code", "")?.trim().orEmpty()
+                .ifBlank { json?.optString("countryCode", "")?.trim().orEmpty() }
+                .ifBlank { rawCountry.takeIf { it.length == 2 }.orEmpty() }
             val fullCountry = when {
                 code.length == 2 -> Locale("", code).getDisplayCountry(Locale.ENGLISH).ifBlank { code }
                 rawCountry.length > 2 -> rawCountry
-                else -> "Unknown"
+                else -> ""
             }
 
             val countryDisplay = when (MonitorPrefs.getCountryMode(context)) {
@@ -202,11 +214,11 @@ object IpInfoFetcher {
                 else -> fullCountry
             }
 
-            val city = json.optString("city", "").trim()
-            val region = json.optString("region", "").ifBlank { json.optString("regionName", "") }.trim()
-            val org = json.optString("organization_name", "").ifBlank { json.optString("org", "") }.trim()
+            val city = json?.optString("city", "")?.trim().orEmpty()
+            val region = json?.optString("region", "")?.ifBlank { json?.optString("regionName", "") }?.trim().orEmpty()
+            val org = json?.optString("organization_name", "")?.ifBlank { json?.optString("org", "") }?.trim().orEmpty()
             val placeDisplay = when (MonitorPrefs.getPlaceMode(context)) {
-                "city" -> city.ifBlank { "Unknown" }
+                "city" -> city
                 "hide" -> ""
                 else -> city.ifBlank { region }.ifBlank { org }.ifBlank { fullCountry }
             }

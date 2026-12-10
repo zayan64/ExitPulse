@@ -139,14 +139,23 @@ private fun MonitorControlScreen() {
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f))
                 ) {
                     Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        val tUrl = customUrl.trim()
+                        val urlErr = if (tUrl.isNotBlank() && !tUrl.startsWith("http://") && !tUrl.startsWith("https://")) {
+                            "URL must start with http:// or https://"
+                        } else null
                         OutlinedTextField(
                             value = customUrl,
                             onValueChange = {
                                 customUrl = it
-                                MonitorPrefs.setCustomUrl(context, it)
+                                MonitorPrefs.setCustomUrl(context, it.trim())
                             },
                             label = { Text("Custom GeoIP URL (blank = auto)") },
                             placeholder = { Text("https://ipinfo.io/json") },
+                            isError = urlErr != null,
+                            supportingText = urlErr?.let { msg -> { Text(msg) } },
+                            trailingIcon = if (customUrl.isNotEmpty()) {
+                                { IconButton(onClick = { customUrl = ""; MonitorPrefs.setCustomUrl(context, "") }) { Text("✕") } }
+                            } else null,
                             singleLine = true,
                             modifier = Modifier.fillMaxWidth()
                         )
