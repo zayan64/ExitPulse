@@ -1,18 +1,26 @@
 # ExitPulse
 
-Lightweight Android exit-IP, GeoIP, and connection watchdog with home-screen widgets and a persistent foreground monitor.
+A lightweight Android **exit-IP, GeoIP, and connection watchdog** with home-screen widgets and a persistent foreground monitor. Built to verify VPN, Tor, or mobile-data exit nodes at a glance with minimal battery and sub-100ms latency.
+
+## Download & Install
+1. Download the latest `ExitPulse-v*.apk` from [Releases](../../releases).
+2. Install the APK on Android 8.0+ (allow *Install unknown apps* if prompted).
+3. Grant **Notifications** permission when starting the monitor.
+4. Set **App Info → Battery → Unrestricted** so Android does not pause background polling.
 
 ## Features
-- **Live Exit IP & GeoIP:** Races fast anycast GeoIP endpoints (`ip.sb`, `geojs.io`, `ipinfo.io`, `ipwho.is`) with HTTP keep-alive socket reuse and sub-second IPv6 handling.
+- **Live Exit IP & GeoIP:** Simultaneously races fast anycast GeoIP endpoints (`ip.sb`, `geojs.io`, `ipinfo.io`, `ipwho.is`) with HTTP keep-alive socket reuse and low-latency IPv6 detection.
+- **Home-Screen Widgets:** Resizable Jetpack Glance widgets showing current IP, city/country, last check time, and response latency (`ms`).
+- **Custom Polling Interval:** Configure any interval from `1s` to `59m 59s`.
 - **Brushed-Metal UI:** Dark Metal by default with a top-bar Sun/Moon toggle for Light Metal.
-- **Custom Polling Interval:** `1s` to `59m 59s` via precision sliders.
-- **Widgets & Notification:** Home-screen widget + persistent status notification with latency (`ms`) readout.
-- **Configurable Display:** Preset or custom GeoIP URL, 12h/24h time format, country and city/place display modes.
+- **Custom Endpoint & Formatting:** Choose a built-in GeoIP provider or supply your own JSON endpoint, plus `12h`/`24h` time, country, and place display modes.
 
-## Build & Signing (GitHub Actions)
-Builds automatically via `.github/workflows/android.yml` (`gradle assembleRelease`).
-To sign release APKs with a persistent key so updates install in-place, add these repository secrets under **Settings → Secrets and variables → Actions**:
-- `KEYSTORE_B64` — base64-encoded PKCS12/JKS keystore
-- `KEYSTORE_PASS` — keystore password
-- `KEY_ALIAS` — key alias
-- `KEY_PASS` — key password
+## Permissions
+- `INTERNET` / `ACCESS_NETWORK_STATE` — Fetch exit IP and detect network switches.
+- `FOREGROUND_SERVICE` / `POST_NOTIFICATIONS` — Keep the live monitor running reliably with a persistent status notification.
+
+## Privacy
+ExitPulse has **no analytics, ads, or telemetry**. Requests go only to the GeoIP endpoint you select.
+
+## License
+MIT
