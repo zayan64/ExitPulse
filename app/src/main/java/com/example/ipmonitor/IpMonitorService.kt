@@ -72,9 +72,8 @@ class IpMonitorService : Service() {
 
     private fun checkVpnActive(): Boolean = runCatching {
         val cm = getSystemService(ConnectivityManager::class.java) ?: return false
-        cm.allNetworks.any { net ->
-            cm.getNetworkCapabilities(net)?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true
-        }
+        val active = cm.activeNetwork ?: return false
+        cm.getNetworkCapabilities(active)?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true
     }.getOrDefault(false)
 
     private fun registerNetworkWatchers() {
@@ -103,6 +102,10 @@ class IpMonitorService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_STOP) {
+            _isRunning.value = false
+            pollingJob?.cancel()
+            networkChangeJob?.cancel()
+            stopForeground(STOP_FOREGROUND_REMOVE)
             stopSelf()
             return START_NOT_STICKY
         }
@@ -210,6 +213,23 @@ class IpMonitorService : Service() {
 
     private fun updateNotification(contentText: String) {
         getSystemService(NotificationManager::class.java)?.notify(NOTIFICATION_ID, buildNotification(contentText))
+    }
+
+    override fun onTimeout(startId: Int) {
+        handleForegroundTimeout()
+    }
+
+    override fun onTimeout(startId: Int, fgsType: Int) {
+        handleForegroundTimeout()
+    }
+
+    private fun handleForegroundTimeout() {
+        _isRunning.value = false
+        _lastStatus.value = "Paused by Android foreground limit"
+        pollingJob?.cancel()
+        networkChangeJob?.cancel()
+        stopForeground(STOP_FOREGROUND_REMOVE)
+        stopSelf()
     }
 
     override fun onDestroy() {

@@ -161,6 +161,5 @@ class IpWidgetReceiver : GlanceAppWidgetReceiver() {
 
     override fun onDisabled(context: Context) {
         super.onDisabled(context)
-        IpMonitorService.stop(context)
     }
 }
