@@ -129,7 +129,7 @@ object IpInfoFetcher {
                 val customUrl = MonitorPrefs.getCustomUrl(appContext).trim()
                 val result = coroutineScope {
                     val v6Deferred = async { fetchIpv6Only() }
-                    val geoResult = fetchGeoBest(appContext, time)
+                    val geoResult = fetchGeoBest(appContext, time, MonitorPrefs.getCustomUrl(appContext))
                     val mainIp = geoResult.getOrNull()?.ip.orEmpty()
                     val v6 = if (geoResult.isSuccess && !mainIp.contains(":")) {
                         withTimeoutOrNull(400L) { v6Deferred.await() }
