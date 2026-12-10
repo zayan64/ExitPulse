@@ -1,6 +1,10 @@
 # ExitPulse
 
-A lightweight Android **exit-IP, GeoIP, and connection watchdog** with home-screen widgets and a persistent foreground monitor. Built to verify VPN, Tor, or mobile-data exit nodes at a glance with minimal battery and sub-100ms latency.
+A lightweight Android **exit-IP, GeoIP, and connection watchdog** with home-screen widgets and a persistent foreground monitor. Built to verify VPN, Tor, or mobile-data exit nodes at a glance with minimal battery and low latency.
+
+| App | Home-Screen Widget |
+| :---: | :---: |
+| [docs/app.png] | [docs/widget.png] |
 
 ## Download & Install
 1. Download the latest `ExitPulse-v*.apk` from [Releases](../../releases).
@@ -9,7 +13,7 @@ A lightweight Android **exit-IP, GeoIP, and connection watchdog** with home-scre
 4. Set **App Info → Battery → Unrestricted** so Android does not pause background polling.
 
 ## Features
-- **Live Exit IP & GeoIP:** Simultaneously races fast anycast GeoIP endpoints (`ip.sb`, `geojs.io`, `ipinfo.io`, `ipwho.is`) with HTTP keep-alive socket reuse and low-latency IPv6 detection.
+- **Live Exit IP & GeoIP:** Simultaneously races fast anycast GeoIP endpoints (`ip.sb`, `geojs.io`, `ipinfo.io`, `ipwho.is`) with HTTP keep-alive socket reuse and fast IPv6 detection.
 - **Home-Screen Widgets:** Resizable Jetpack Glance widgets showing current IP, city/country, last check time, and response latency (`ms`).
 - **Custom Polling Interval:** Configure any interval from `1s` to `59m 59s`.
 - **Brushed-Metal UI:** Dark Metal by default with a top-bar Sun/Moon toggle for Light Metal.
@@ -20,7 +24,7 @@ A lightweight Android **exit-IP, GeoIP, and connection watchdog** with home-scre
 - `FOREGROUND_SERVICE` / `POST_NOTIFICATIONS` — Keep the live monitor running reliably with a persistent status notification.
 
 ## Privacy
-ExitPulse has **no analytics, ads, or telemetry**. Requests go only to the GeoIP endpoint you select.
+ExitPulse has **no analytics, ads, or telemetry**. Requests go only to the GeoIP endpoint you select (plus `api6.ipify.org` for IPv6 detection when the primary endpoint returns IPv4).
 
 ## License
 MIT
