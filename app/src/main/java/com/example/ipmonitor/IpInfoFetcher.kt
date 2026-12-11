@@ -133,8 +133,8 @@ object IpInfoFetcher {
                     val v6Deferred = async { fetchIpv6Only() }
                     val geoResult = fetchGeoBest(appContext, time, MonitorPrefs.getCustomUrl(appContext))
                     val mainIp = geoResult.getOrNull()?.ip.orEmpty()
-                    val v6 = if (geoResult.isSuccess && !mainIp.contains(":")) {
-                        withTimeoutOrNull(400L) { v6Deferred.await() }
+                    val v6 = if (geoResult.isSuccess && !mainIp.contains(":") && v6Deferred.isCompleted) {
+                        withTimeoutOrNull(1L) { v6Deferred.await() }
                     } else {
                         null
                     }

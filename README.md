@@ -27,3 +27,6 @@ ExitPulse has **no analytics, ads, or telemetry**. Requests go only to the GeoIP
 
 ## License
 MIT
+
+## Privacy
+See [PRIVACY.md](PRIVACY.md) for the exact network endpoints used and local-only storage details.
