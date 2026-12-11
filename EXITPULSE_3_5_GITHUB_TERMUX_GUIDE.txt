@@ -1,0 +1,83 @@
+ExitPulse v3.5.0 - GitHub + Termux Push & Upgrade Guide
+=========================================================
+
+1. UPGRADE COMPATIBILITY CHECKLIST (Updatable From All Prior Versions)
+----------------------------------------------------------------------
+For Android to allow installing v3.5.0 directly over v1.x - v3.4.x without
+uninstalling the previous app:
+
+  [1] Matching applicationId
+      - Set in app/build.gradle.kts:
+        applicationId = "com.example.ipmonitor"
+      - Matches ExitPulse v3.4 (versionCode = 12) for clean in-place upgrades.
+
+  [2] Higher versionCode & versionName
+      - Set in app/build.gradle.kts:
+        versionCode = 35
+        versionName = "3.5.0"
+      - Confirm 35 is strictly greater than all previous release versionCodes
+        (if a prior build used e.g. 340 or 304, bump versionCode above it).
+
+  [3] Same Signing Keystore
+      - Sign the v3.5.0 APK/AAB with the exact same release keystore
+        (KEYSTORE_PATH / upload key) used for previous GitHub releases.
+
+  [4] Upgrade-Safe Storage & Widget Compatibility
+      - Room database uses version = 35 with fallbackToDestructiveMigration(true).
+      - DataStore preferences default safely if keys do not exist yet.
+      - ExitPulseWidgetProvider preserves APPWIDGET_UPDATE and refreshes cleanly.
+
+
+2. WHAT CHANGED IN v3.5.0 (Polished UI & Custom Assets)
+-------------------------------------------------------
+- Custom adaptive launcher icon (ic_launcher + all mipmap-* PNG & round icons).
+- Bundled local Google Fonts: Space Grotesk, Plus Jakarta Sans, JetBrains Mono.
+- Custom visual assets in res/drawable/:
+    * img_hero_radar.jpg
+    * img_tunnel_shield.jpg
+    * img_widget_showcase.jpg
+    * img_app_icon_fg.jpg
+- Cyber-Cartography Material 3 theme (dark & light) + animated CoordinateRadarCanvas.
+- Widget Studio with 4 themes (Obsidian Pulse, Emerald Shield, Porcelain Frost,
+  Terminal Mono), live preview, privacy IP mask toggle, and one-tap pinning.
+- Multi-provider live IP telemetry (ipwho.is -> ipapi.co -> freeipapi.com) +
+  ConnectivityManager VPN/transport inspection + Room Exit Log with filters.
+
+
+3. PUSH TO GITHUB USING TERMUX
+------------------------------
+After exporting this project as a ZIP from AI Studio to your device Downloads:
+
+  # 1. Grant storage access and install required packages in Termux
+  termux-setup-storage
+  pkg update && pkg upgrade -y
+  pkg install -y git unzip openssh
+
+  # 2. Clone your existing ExitPulse GitHub repo (or cd into it)
+  cd ~
+  git clone https://github.com/<YOUR_USERNAME>/<YOUR_EXITPULSE_REPO>.git
+  cd <YOUR_EXITPULSE_REPO>
+
+  # 3. Create or switch to the 3.5 update branch
+  git checkout -b update/v3.5.0
+
+  # 4. Unpack the exported AI Studio ZIP into a temp folder and sync files
+  mkdir -p ~/exitpulse_v35_tmp
+  unzip -o ~/storage/downloads/<EXPORTED_ZIP_NAME>.zip -d ~/exitpulse_v35_tmp
+
+  # Copy updated app code, resources, Gradle files, and metadata
+  # (Keep your existing keystore/CI workflow files untouched)
+  cp -r ~/exitpulse_v35_tmp/app ./
+  cp ~/exitpulse_v35_tmp/build.gradle.kts ~/exitpulse_v35_tmp/settings.gradle.kts ./
+  cp -r ~/exitpulse_v35_tmp/gradle ./
+
+  # 5. Verify your original applicationId in app/build.gradle.kts
+  nano app/build.gradle.kts
+
+  # 6. Stage, commit, tag, and push to GitHub
+  git status
+  git add .
+  git commit -m "Release v3.5.0: Polished UI, custom assets, and widget studio"
+  git tag -a v3.5.0 -m "ExitPulse v3.5.0"
+  git push -u origin update/v3.5.0
+  git push origin v3.5.0

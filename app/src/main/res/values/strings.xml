@@ -1,4 +1,45 @@
+<?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">ExitPulse</string>
-    <string name="widget_description">Displays public IP, city, and country</string>
+    <string name="widget_name">ExitPulse IP Radar</string>
+    <string name="widget_description">Live public exit IP, location, tunnel status, and ISP telemetry on your home screen.</string>
+
+    <string name="nav_pulse">Pulse</string>
+    <string name="nav_widget">Widget</string>
+    <string name="nav_history">History</string>
+
+    <string name="pulse_title">ExitPulse</string>
+    <string name="pulse_version_badge">v3.5.0</string>
+    <string name="action_refresh">Refresh</string>
+    <string name="action_copy_ip">Copy IP</string>
+    <string name="action_mask_ip">Mask IP</string>
+    <string name="action_unmask_ip">Show IP</string>
+    <string name="action_pin_widget">Pin Widget</string>
+    <string name="action_whats_new">v3.5 Notes</string>
+
+    <string name="status_scanning">Probing exit node…</string>
+    <string name="status_vpn_active">Encrypted Tunnel Active</string>
+    <string name="status_direct_exit">Direct ISP Exit</string>
+    <string name="status_offline">Offline — Showing Cached Exit</string>
+
+    <string name="section_telemetry">Network Telemetry</string>
+    <string name="section_coordinates">Exit Node Coordinates</string>
+    <string name="section_diagnostics">Device Interface</string>
+
+    <string name="widget_studio_title">Widget Studio</string>
+    <string name="widget_studio_subtitle">Customize your home screen radar card and push live updates.</string>
+    <string name="widget_theme_label">Widget Surface Theme</string>
+    <string name="widget_options_label">Telemetry Visibility</string>
+    <string name="widget_pin_cta">Add Widget to Home Screen</string>
+    <string name="widget_sync_cta">Sync Home Widgets Now</string>
+
+    <string name="history_title">Exit Log</string>
+    <string name="history_empty_title">No Exit Nodes Logged Yet</string>
+    <string name="history_empty_body">Run a pulse check from the dashboard or tap refresh on your home screen widget to record exit IP history.</string>
+    <string name="history_clear_all">Clear Log</string>
+
+    <string name="widget_tap_refresh">Refresh widget telemetry</string>
+    <string name="widget_tap_mask">Toggle IP visibility</string>
+    <string name="widget_initial_ip">Tap refresh</string>
+    <string name="widget_initial_location">Awaiting first pulse</string>
 </resources>

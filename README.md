@@ -1,36 +1,25 @@
-<div align="center">
-
 # ExitPulse
 
-**A lightweight Android exit-IP, GeoIP, and home-screen widget monitor.**
-
-Built to verify VPN, Tor, or mobile-data exit nodes at a glance with low latency and minimal battery impact.
-
-[Download Latest APK](../../releases/latest) · [Privacy Policy](PRIVACY.md) · [MIT License](LICENSE)
-
-<br>
-
-<img src="docs/app.png" width="270" alt="ExitPulse App">
-&nbsp;&nbsp;
-<img src="docs/widget.png" width="270" alt="ExitPulse Widget">
-
-</div>
-
-## Features
-- **Fast Exit IP & GeoIP:** Concurrently races `api.ip.sb` and `get.geojs.io` with cancellation-aware sockets and HTTP keep-alive reuse, falling back to `ipwho.is`, `ipinfo.io`, and `api.ipify.org`, plus non-blocking IPv6 detection (`api6.ipify.org`).
-- **Home-Screen Widgets:** Resizable Jetpack Glance widgets showing your current IP, city/country, IPv6 (on wide widgets), last check time, and response latency (`ms`) in your system's dynamic theme colors.
-- **Custom Polling & Android 15+ Continuity:** Configure any interval from `1s` to `59m 59s`, with automatic 15-minute `WorkManager` background updates if Android's `dataSync` foreground limit is reached.
-- **Brushed-Metal UI:** Dark Metal by default with a top-bar Sun/Moon toggle for Light Metal.
-- **Custom Endpoint & Formatting:** Choose built-in GeoIP presets (`ip.sb`, `GeoJS`, `ipwho.is`, `ipinfo.io`, `ipapi.co`, `FreeGeoIP`) or your own JSON URL, plus `12h`/`24h` time, country, and place display modes.
+A lightweight Android **exit-IP, GeoIP, and home-screen widget monitor** built with Jetpack Compose, Room, DataStore, and WorkManager. Built to verify VPN, Tor, Wi-Fi, or mobile-data exit nodes at a glance.
 
 ## Download & Install
 1. Download the latest `ExitPulse-v*.apk` from [Releases](../../releases).
-2. Install on Android 8.0+ (allow *Install unknown apps* if prompted).
-3. Grant **Notifications** permission when starting the live monitor.
-4. Set **App Info → Battery → Unrestricted** so Android does not pause background polling.
+2. Install the APK on Android 8.0+ (allow *Install unknown apps* if prompted).
+3. Updating from `v3.1`–`v3.4` installs cleanly in-place with the same `com.example.ipmonitor` package ID and `ExitPulse` signing key.
 
-## Permissions & Privacy
-- `INTERNET` / `ACCESS_NETWORK_STATE` — Fetch exit IP and detect network switches.
-- `FOREGROUND_SERVICE` / `FOREGROUND_SERVICE_DATA_SYNC` / `POST_NOTIFICATIONS` — Keep the live monitor running with a persistent status notification.
+## Features (v3.5.0)
+- **Live Exit IP & GeoIP Telemetry:** Queries `ipwho.is` with automatic fallback to `ipapi.co` and `freeipapi.com`, showing public IP, city/region/country, coordinates, ASN, ISP, timezone, and response latency (`ms`).
+- **Cyber-Cartography UI & Radar Canvas:** Material 3 dark & light themes with an animated `CoordinateRadarCanvas`, Space Grotesk + Plus Jakarta Sans + JetBrains Mono typography, and in-app IP masking.
+- **Widget Studio (4 Themes):** Customize your 4×2 home-screen widget (**Obsidian Pulse**, **Emerald Shield**, **Porcelain Frost**, **Terminal Mono**), toggle IP masking, ISP/ASN, coordinates, background refresh interval (`15m`, `30m`, `1h`, or `Manual`), and pin directly to the home screen.
+- **Device Network Inspector:** Displays active transport (`VPN • Wi-Fi`, `Cellular`, `Ethernet`), local interface IP, metered status, and DNS server count via `ConnectivityManager`—with no intrusive VPN drop alerts.
+- **Exit Log (Room):** Automatically records exit IP changes and lets you filter by **All Exits**, **Encrypted Tunnel**, or **Direct ISP**.
 
+## Permissions
+- `INTERNET` / `ACCESS_NETWORK_STATE` — Query public exit IP telemetry and inspect active network transports.
+- `FOREGROUND_SERVICE` / `FOREGROUND_SERVICE_DATA_SYNC` / `POST_NOTIFICATIONS` — Support short-lived background telemetry syncs cleanly on Android 14+.
+
+## License
+MIT
+
+## Privacy
 See [PRIVACY.md](PRIVACY.md) for the exact network endpoints used and local-only storage details.

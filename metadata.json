@@ -1,0 +1,6 @@
+{
+  "name": "ExitPulse",
+  "description": "Real-time public IP, exit node geolocation, and customizable home screen telemetry widget (v3.5.0).",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
