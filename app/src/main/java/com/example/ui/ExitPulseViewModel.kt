@@ -3,11 +3,14 @@ package com.example.ui
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.data.model.AppThemeMode
 import com.example.data.model.DeviceNetworkSnapshot
 import com.example.data.model.IpLocationInfo
 import com.example.data.model.WidgetPreferences
 import com.example.data.model.WidgetThemeStyle
 import com.example.data.repository.ExitPulseRepository
+import com.example.sync.ExitPulseSyncService
+import com.example.sync.ExitPulseWorkScheduler
 import com.example.widget.ExitPulseWidgetProvider
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -24,6 +27,7 @@ enum class HistoryFilter(val label: String) {
 
 data class ExitPulseUiState(
   val isRefreshing: Boolean = false,
+  val isMonitorRunning: Boolean = false,
   val currentIp: IpLocationInfo? = null,
   val networkSnapshot: DeviceNetworkSnapshot = DeviceNetworkSnapshot(
     isConnected = true,
@@ -61,6 +65,7 @@ class ExitPulseViewModel(application: Application) : AndroidViewModel(applicatio
 
   val uiState: StateFlow<ExitPulseUiState> = combine(
     isRefreshingFlow,
+    ExitPulseSyncService.isRunning,
     repository.lastIpInfoFlow,
     networkFlow,
     repository.preferencesFlow,
@@ -68,15 +73,17 @@ class ExitPulseViewModel(application: Application) : AndroidViewModel(applicatio
     errorFlow,
   ) { values ->
     val refreshing = values[0] as Boolean
-    val lastIp = values[1] as IpLocationInfo?
-    val network = values[2] as DeviceNetworkSnapshot
-    val prefs = values[3] as WidgetPreferences
+    val monitorRunning = values[1] as Boolean
+    val lastIp = values[2] as IpLocationInfo?
+    val network = values[3] as DeviceNetworkSnapshot
+    val prefs = values[4] as WidgetPreferences
     @Suppress("UNCHECKED_CAST")
-    val historyPair = values[4] as Pair<List<IpLocationInfo>, HistoryFilter>
-    val err = values[5] as String?
+    val historyPair = values[5] as Pair<List<IpLocationInfo>, HistoryFilter>
+    val err = values[6] as String?
 
     ExitPulseUiState(
       isRefreshing = refreshing,
+      isMonitorRunning = monitorRunning,
       currentIp = lastIp,
       networkSnapshot = network,
       preferences = prefs,
@@ -89,6 +96,7 @@ class ExitPulseViewModel(application: Application) : AndroidViewModel(applicatio
     started = SharingStarted.WhileSubscribed(5000),
     initialValue = ExitPulseUiState(
       isRefreshing = true,
+      isMonitorRunning = ExitPulseSyncService.isRunning.value,
       networkSnapshot = repository.inspectDeviceNetwork(),
     ),
   )
@@ -96,7 +104,7 @@ class ExitPulseViewModel(application: Application) : AndroidViewModel(applicatio
   init {
     viewModelScope.launch {
       val prefs = repository.preferencesStore.getPreferencesSnapshot()
-      com.example.sync.ExitPulseWorkScheduler.schedulePeriodicSync(
+      ExitPulseWorkScheduler.schedulePeriodicSync(
         getApplication(),
         prefs.autoRefreshMinutes,
       )
@@ -116,6 +124,12 @@ class ExitPulseViewModel(application: Application) : AndroidViewModel(applicatio
       }
       isRefreshingFlow.value = false
       ExitPulseWidgetProvider.syncWidgetsFromApp(getApplication())
+    }
+  }
+
+  fun toggleAppTheme(currentlyDark: Boolean) {
+    viewModelScope.launch {
+      repository.setAppThemeMode(if (currentlyDark) AppThemeMode.LIGHT else AppThemeMode.DARK)
     }
   }
 
@@ -157,7 +171,26 @@ class ExitPulseViewModel(application: Application) : AndroidViewModel(applicatio
   fun setAutoRefreshMinutes(minutes: Int) {
     viewModelScope.launch {
       repository.setAutoRefreshMinutes(minutes)
-      com.example.sync.ExitPulseWorkScheduler.schedulePeriodicSync(getApplication(), minutes)
+      ExitPulseWorkScheduler.schedulePeriodicSync(getApplication(), minutes)
+    }
+  }
+
+  fun setLiveMonitorIntervalSeconds(seconds: Int) {
+    viewModelScope.launch {
+      repository.setLiveMonitorIntervalSeconds(seconds)
+      ExitPulseSyncService.restartIfRunning(getApplication())
+    }
+  }
+
+  fun startLiveMonitor(): Boolean = ExitPulseSyncService.start(getApplication())
+
+  fun stopLiveMonitor() {
+    ExitPulseSyncService.stop(getApplication())
+  }
+
+  fun setCustomGeoIpUrl(url: String) {
+    viewModelScope.launch {
+      repository.setCustomGeoIpUrl(url)
     }
   }
 

@@ -11,6 +11,7 @@ import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.example.data.model.AppThemeMode
 import com.example.data.model.IpLocationInfo
 import com.example.data.model.WidgetPreferences
 import com.example.data.model.WidgetThemeStyle
@@ -28,11 +29,14 @@ class WidgetPreferencesStore(private val context: Context) {
 
   private object Keys {
     val THEME_STYLE = stringPreferencesKey("widget_theme_style")
+    val APP_THEME_MODE = stringPreferencesKey("app_theme_mode")
     val MASK_IP_WIDGET = booleanPreferencesKey("mask_ip_widget")
     val MASK_IP_APP = booleanPreferencesKey("mask_ip_app")
     val SHOW_ISP_ASN = booleanPreferencesKey("show_isp_asn")
     val SHOW_COORDINATES = booleanPreferencesKey("show_coordinates")
     val AUTO_REFRESH_MINUTES = intPreferencesKey("auto_refresh_minutes")
+    val LIVE_MONITOR_SECONDS = intPreferencesKey("live_monitor_seconds")
+    val CUSTOM_GEOIP_URL = stringPreferencesKey("custom_geoip_url")
 
     val LAST_IP = stringPreferencesKey("last_ip")
     val LAST_IP_VERSION = stringPreferencesKey("last_ip_version")
@@ -69,13 +73,20 @@ class WidgetPreferencesStore(private val context: Context) {
     val styleName = prefs[Keys.THEME_STYLE]
     val style = WidgetThemeStyle.entries.firstOrNull { it.name == styleName }
       ?: WidgetThemeStyle.OBSIDIAN_PULSE
+    val appThemeName = prefs[Keys.APP_THEME_MODE]
+    val appTheme = AppThemeMode.entries.firstOrNull { it.name == appThemeName }
+      ?: AppThemeMode.DARK
+    val liveSec = (prefs[Keys.LIVE_MONITOR_SECONDS] ?: 60).coerceIn(10, 1800)
     WidgetPreferences(
       themeStyle = style,
+      appThemeMode = appTheme,
       maskIpOnWidget = prefs[Keys.MASK_IP_WIDGET] ?: false,
       maskIpInApp = prefs[Keys.MASK_IP_APP] ?: false,
       showIspAsn = prefs[Keys.SHOW_ISP_ASN] ?: true,
       showCoordinates = prefs[Keys.SHOW_COORDINATES] ?: true,
       autoRefreshMinutes = prefs[Keys.AUTO_REFRESH_MINUTES] ?: 30,
+      liveMonitorIntervalSeconds = liveSec,
+      customGeoIpUrl = prefs[Keys.CUSTOM_GEOIP_URL] ?: "",
     )
   }
 
@@ -109,8 +120,15 @@ class WidgetPreferencesStore(private val context: Context) {
 
   suspend fun getLastIpInfoSnapshot(): IpLocationInfo? = lastIpInfoFlow.first()
 
+  suspend fun getLiveMonitorIntervalMsSnapshot(): Long =
+    getPreferencesSnapshot().liveMonitorIntervalSeconds.coerceIn(10, 1800) * 1000L
+
   suspend fun setThemeStyle(style: WidgetThemeStyle) {
     context.exitPulseDataStore.edit { it[Keys.THEME_STYLE] = style.name }
+  }
+
+  suspend fun setAppThemeMode(mode: AppThemeMode) {
+    context.exitPulseDataStore.edit { it[Keys.APP_THEME_MODE] = mode.name }
   }
 
   suspend fun setMaskIpOnWidget(masked: Boolean) {
@@ -140,6 +158,16 @@ class WidgetPreferencesStore(private val context: Context) {
 
   suspend fun setAutoRefreshMinutes(minutes: Int) {
     context.exitPulseDataStore.edit { it[Keys.AUTO_REFRESH_MINUTES] = minutes }
+  }
+
+  suspend fun setLiveMonitorIntervalSeconds(seconds: Int) {
+    context.exitPulseDataStore.edit {
+      it[Keys.LIVE_MONITOR_SECONDS] = seconds.coerceIn(10, 1800)
+    }
+  }
+
+  suspend fun setCustomGeoIpUrl(url: String) {
+    context.exitPulseDataStore.edit { it[Keys.CUSTOM_GEOIP_URL] = url.trim() }
   }
 
   suspend fun saveLastIpInfo(info: IpLocationInfo) {

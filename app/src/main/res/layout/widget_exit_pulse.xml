@@ -128,7 +128,7 @@
             android:ellipsize="end"
             android:fontFamily="sans-serif"
             android:maxLines="1"
-            android:text="v3.5.1 • Ready"
+            android:text="v3.5.2 • Ready"
             android:textColor="#64748B"
             android:textSize="11sp" />
 

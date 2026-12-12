@@ -71,7 +71,7 @@ fun ReleaseNotesSheet(
               shape = RoundedCornerShape(100.dp),
             ) {
               Text(
-                text = "v3.5.1 • Build 36",
+                text = "v3.5.2 • Build 37",
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onPrimaryContainer,
                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),

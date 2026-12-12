@@ -12,7 +12,9 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material.icons.filled.Radar
 import androidx.compose.material.icons.filled.Widgets
 import androidx.compose.material.icons.outlined.History
@@ -20,6 +22,7 @@ import androidx.compose.material.icons.outlined.Radar
 import androidx.compose.material.icons.outlined.Widgets
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
@@ -96,6 +99,8 @@ private val Destinations = listOf(
 @Composable
 fun ExitPulseApp(
   viewModel: ExitPulseViewModel = viewModel(),
+  isDarkTheme: Boolean = true,
+  onToggleTheme: () -> Unit = {},
 ) {
   val uiState by viewModel.uiState.collectAsStateWithLifecycle()
   val navController = rememberNavController()
@@ -151,6 +156,16 @@ fun ExitPulseApp(
             }
           },
           actions = {
+            IconButton(
+              onClick = onToggleTheme,
+              modifier = Modifier.testTag("theme_toggle_button"),
+            ) {
+              Icon(
+                imageVector = if (isDarkTheme) Icons.Default.LightMode else Icons.Default.DarkMode,
+                contentDescription = if (isDarkTheme) "Switch to light mode" else "Switch to dark mode",
+                tint = MaterialTheme.colorScheme.onBackground,
+              )
+            }
             Surface(
               onClick = { showReleaseNotes = true },
               color = MaterialTheme.colorScheme.primaryContainer,
@@ -245,6 +260,10 @@ fun ExitPulseApp(
               onToggleShowIspAsn = viewModel::setShowIspAsn,
               onToggleShowCoordinates = viewModel::setShowCoordinates,
               onSelectRefreshInterval = viewModel::setAutoRefreshMinutes,
+              onCommitLiveIntervalSeconds = viewModel::setLiveMonitorIntervalSeconds,
+              onStartLiveMonitor = viewModel::startLiveMonitor,
+              onStopLiveMonitor = viewModel::stopLiveMonitor,
+              onSaveCustomGeoIpUrl = viewModel::setCustomGeoIpUrl,
               onSyncWidgets = viewModel::syncHomeWidgets,
               onShowMessage = showMessage,
             )

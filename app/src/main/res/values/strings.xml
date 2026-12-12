@@ -9,13 +9,13 @@
     <string name="nav_history">History</string>
 
     <string name="pulse_title">ExitPulse</string>
-    <string name="pulse_version_badge">v3.5.1</string>
+    <string name="pulse_version_badge">v3.5.2</string>
     <string name="action_refresh">Refresh</string>
     <string name="action_copy_ip">Copy IP</string>
     <string name="action_mask_ip">Mask IP</string>
     <string name="action_unmask_ip">Show IP</string>
     <string name="action_pin_widget">Pin Widget</string>
-    <string name="action_whats_new">v3.5.1 Notes</string>
+    <string name="action_whats_new">v3.5.2 Notes</string>
 
     <string name="status_scanning">Probing exit node…</string>
     <string name="status_vpn_active">Encrypted Tunnel Active</string>

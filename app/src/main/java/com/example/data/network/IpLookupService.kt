@@ -2,8 +2,10 @@ package com.example.data.network
 
 import com.squareup.moshi.Json
 import com.squareup.moshi.JsonClass
+import java.io.IOException
 import java.util.concurrent.TimeUnit
 import okhttp3.OkHttpClient
+import okhttp3.Request
 import retrofit2.Retrofit
 import retrofit2.converter.moshi.MoshiConverterFactory
 import retrofit2.http.GET
@@ -89,11 +91,21 @@ object NetworkClientFactory {
       .writeTimeout(6, TimeUnit.SECONDS)
       .addInterceptor { chain ->
         val req = chain.request().newBuilder()
-          .header("User-Agent", "ExitPulse/3.5.1 (Android)")
+          .header("User-Agent", "ExitPulse/3.5.2 (Android)")
           .build()
         chain.proceed(req)
       }
       .build()
+  }
+
+  fun fetchRawJson(url: String): String {
+    val request = Request.Builder().url(url).get().build()
+    okHttpClient.newCall(request).execute().use { response ->
+      if (!response.isSuccessful) {
+        throw IOException("HTTP ${response.code} from custom endpoint")
+      }
+      return response.body?.string() ?: throw IOException("Empty response from custom endpoint")
+    }
   }
 
   val ipWhoIsApi: IpWhoIsApi by lazy {

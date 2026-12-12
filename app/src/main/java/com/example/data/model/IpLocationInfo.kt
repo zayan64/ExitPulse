@@ -49,6 +49,12 @@ data class DeviceNetworkSnapshot(
   val dnsCount: Int,
 )
 
+enum class AppThemeMode {
+  SYSTEM,
+  DARK,
+  LIGHT,
+}
+
 enum class WidgetThemeStyle(val displayName: String, val subtitle: String) {
   OBSIDIAN_PULSE("Obsidian Pulse", "Deep slate card with cyan radar glow"),
   EMERALD_SHIELD("Emerald Shield", "High-contrast encrypted node palette"),
@@ -58,9 +64,12 @@ enum class WidgetThemeStyle(val displayName: String, val subtitle: String) {
 
 data class WidgetPreferences(
   val themeStyle: WidgetThemeStyle = WidgetThemeStyle.OBSIDIAN_PULSE,
+  val appThemeMode: AppThemeMode = AppThemeMode.DARK,
   val maskIpOnWidget: Boolean = false,
   val maskIpInApp: Boolean = false,
   val showIspAsn: Boolean = true,
   val showCoordinates: Boolean = true,
   val autoRefreshMinutes: Int = 30,
+  val liveMonitorIntervalSeconds: Int = 60,
+  val customGeoIpUrl: String = "",
 )

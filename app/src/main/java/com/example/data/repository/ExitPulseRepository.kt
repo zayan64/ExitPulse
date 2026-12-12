@@ -1,9 +1,11 @@
 package com.example.data.repository
 
 import android.content.Context
+import android.net.Uri
 import com.example.data.local.ExitLogEntity
 import com.example.data.local.ExitPulseDatabase
 import com.example.data.local.WidgetPreferencesStore
+import com.example.data.model.AppThemeMode
 import com.example.data.model.DeviceNetworkSnapshot
 import com.example.data.model.IpLocationInfo
 import com.example.data.model.WidgetPreferences
@@ -14,6 +16,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
+import org.json.JSONObject
 
 class ExitPulseRepository private constructor(private val appContext: Context) {
 
@@ -34,7 +37,14 @@ class ExitPulseRepository private constructor(private val appContext: Context) {
         return@withContext Result.failure(IllegalStateException("No active internet connection"))
       }
 
-      val result = queryProviders(networkSnapshot)
+      val prefs = preferencesStore.getPreferencesSnapshot()
+      val customUrl = prefs.customGeoIpUrl.trim()
+      val result = if (customUrl.isNotBlank()) {
+        queryCustomEndpoint(customUrl, networkSnapshot)
+      } else {
+        queryProviders(networkSnapshot)
+      }
+
       result.onSuccess { info ->
         preferencesStore.saveLastIpInfo(info)
         if (recordInHistory) {
@@ -49,6 +59,72 @@ class ExitPulseRepository private constructor(private val appContext: Context) {
         }
       }
       result
+    }
+
+  private fun queryCustomEndpoint(url: String, snapshot: DeviceNetworkSnapshot): Result<IpLocationInfo> =
+    runCatching {
+      val start = System.currentTimeMillis()
+      val raw = NetworkClientFactory.fetchRawJson(url)
+      val elapsed = (System.currentTimeMillis() - start).coerceAtLeast(1L)
+      val json = JSONObject(raw)
+
+      val ip = listOf("ip", "ipAddress", "query", "address")
+        .firstNotNullOfOrNull { key -> json.optString(key).takeIf { it.isNotBlank() } }
+        ?: error("Custom endpoint JSON did not contain an IP field")
+
+      val connObj = json.optJSONObject("connection")
+      val tzObj = json.optJSONObject("timezone")
+
+      val city = json.optString("city").ifBlank { json.optString("cityName") }
+      val region = json.optString("region").ifBlank { json.optString("regionName") }
+      val country = json.optString("country").ifBlank {
+        json.optString("country_name").ifBlank { json.optString("countryName") }
+      }
+      val countryCode = json.optString("country_code").ifBlank { json.optString("countryCode") }
+      val lat = json.optDouble("latitude", json.optDouble("lat", 0.0)).let { if (it.isNaN()) 0.0 else it }
+      val lon = json.optDouble("longitude", json.optDouble("lon", 0.0)).let { if (it.isNaN()) 0.0 else it }
+
+      val asnRaw = connObj?.opt("asn")?.toString()?.takeIf { it.isNotBlank() && it != "null" }
+        ?: json.optString("asn")
+      val asn = if (asnRaw.isNotBlank() && !asnRaw.startsWith("AS", ignoreCase = true)) {
+        "AS$asnRaw"
+      } else {
+        asnRaw
+      }
+      val org = connObj?.optString("org").orEmpty().ifBlank {
+        json.optString("org").ifBlank { json.optString("organization") }
+      }
+      val isp = connObj?.optString("isp").orEmpty().ifBlank {
+        json.optString("isp").ifBlank { org }
+      }
+      val timezone = tzObj?.optString("id").orEmpty().ifBlank {
+        json.optString("timezone").ifBlank { json.optString("timeZone") }
+      }
+      val utc = tzObj?.optString("utc").orEmpty().ifBlank { json.optString("utc_offset") }
+      val host = runCatching { Uri.parse(url).host }.getOrNull().orEmpty().ifBlank { "Custom" }
+
+      IpLocationInfo(
+        ip = ip,
+        ipVersion = if (ip.contains(":")) "IPv6" else "IPv4",
+        city = city,
+        region = region,
+        country = country,
+        countryCode = countryCode,
+        latitude = lat,
+        longitude = lon,
+        asn = asn,
+        isp = isp,
+        organization = org,
+        timezone = timezone,
+        utcOffset = utc,
+        isVpnDetected = snapshot.hasVpnTransport || json.optBoolean("isProxy", false),
+        transportType = snapshot.transportLabel,
+        localInterfaceIp = snapshot.localIp,
+        isMetered = snapshot.isMetered,
+        latencyMs = elapsed,
+        providerName = host,
+        checkedAtMillis = System.currentTimeMillis(),
+      )
     }
 
   private suspend fun queryProviders(snapshot: DeviceNetworkSnapshot): Result<IpLocationInfo> {
@@ -163,6 +239,8 @@ class ExitPulseRepository private constructor(private val appContext: Context) {
 
   suspend fun updateWidgetTheme(style: WidgetThemeStyle) = preferencesStore.setThemeStyle(style)
 
+  suspend fun setAppThemeMode(mode: AppThemeMode) = preferencesStore.setAppThemeMode(mode)
+
   suspend fun setMaskIpOnWidget(masked: Boolean) = preferencesStore.setMaskIpOnWidget(masked)
 
   suspend fun setMaskIpInApp(masked: Boolean) = preferencesStore.setMaskIpInApp(masked)
@@ -172,6 +250,11 @@ class ExitPulseRepository private constructor(private val appContext: Context) {
   suspend fun setShowCoordinates(show: Boolean) = preferencesStore.setShowCoordinates(show)
 
   suspend fun setAutoRefreshMinutes(minutes: Int) = preferencesStore.setAutoRefreshMinutes(minutes)
+
+  suspend fun setLiveMonitorIntervalSeconds(seconds: Int) =
+    preferencesStore.setLiveMonitorIntervalSeconds(seconds)
+
+  suspend fun setCustomGeoIpUrl(url: String) = preferencesStore.setCustomGeoIpUrl(url)
 
   val historyDomainFlow: Flow<List<IpLocationInfo>> =
     historyFlow.map { list -> list.map { it.toDomain() } }

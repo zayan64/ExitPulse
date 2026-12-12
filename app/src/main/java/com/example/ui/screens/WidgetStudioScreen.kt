@@ -1,8 +1,13 @@
 package com.example.ui.screens
 
+import android.Manifest
 import android.appwidget.AppWidgetManager
 import android.content.ComponentName
+import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -10,6 +15,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -26,6 +33,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.AddToHomeScreen
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Radar
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Sync
@@ -34,13 +42,20 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -55,17 +70,33 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
 import com.example.R
 import com.example.data.model.IpLocationInfo
 import com.example.data.model.WidgetPreferences
 import com.example.data.model.WidgetThemeStyle
 import com.example.ui.ExitPulseUiState
+import com.example.ui.components.IntervalDial
 import com.example.ui.theme.JetBrainsMonoFamily
 import com.example.widget.ExitPulseWidgetProvider
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
+private val GeoIpPresets = listOf(
+  "" to "Auto",
+  "https://ipwho.is/" to "ipwho.is",
+  "https://ipapi.co/json/" to "ipapi.co",
+  "https://freeipapi.com/api/json" to "freeipapi",
+)
+
+private fun isValidHttpUrl(url: String): Boolean {
+  if (url.isBlank()) return true
+  if (!url.startsWith("http://") && !url.startsWith("https://")) return false
+  return runCatching { Uri.parse(url).host?.isNotBlank() == true }.getOrDefault(false)
+}
+
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun WidgetStudioScreen(
   state: ExitPulseUiState,
@@ -74,12 +105,33 @@ fun WidgetStudioScreen(
   onToggleShowIspAsn: (Boolean) -> Unit,
   onToggleShowCoordinates: (Boolean) -> Unit,
   onSelectRefreshInterval: (Int) -> Unit,
+  onCommitLiveIntervalSeconds: (Int) -> Unit,
+  onStartLiveMonitor: () -> Boolean,
+  onStopLiveMonitor: () -> Unit,
+  onSaveCustomGeoIpUrl: (String) -> Unit,
   onSyncWidgets: () -> Unit,
   onShowMessage: (String) -> Unit,
   modifier: Modifier = Modifier,
 ) {
   val context = LocalContext.current
   val prefs = state.preferences
+
+  var urlDraft by remember(prefs.customGeoIpUrl) { mutableStateOf(prefs.customGeoIpUrl) }
+  var urlError by remember { mutableStateOf<String?>(null) }
+
+  val notificationLauncher = rememberLauncherForActivityResult(
+    ActivityResultContracts.RequestPermission()
+  ) { granted ->
+    if (granted) {
+      if (onStartLiveMonitor()) {
+        onShowMessage("Live foreground monitor started")
+      } else {
+        onShowMessage("Could not start live monitor service")
+      }
+    } else {
+      onShowMessage("Notification permission is required for Live Monitor")
+    }
+  }
 
   Box(modifier = modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
     LazyColumn(
@@ -244,7 +296,7 @@ fun WidgetStudioScreen(
         }
       }
 
-      // Auto-Refresh Interval
+      // Live Monitor (10s–30m Dial) + Background Refresh
       item {
         Card(
           shape = RoundedCornerShape(18.dp),
@@ -254,8 +306,51 @@ fun WidgetStudioScreen(
             .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(18.dp)),
         ) {
           Column(modifier = Modifier.padding(16.dp)) {
+            WidgetSwitchRow(
+              title = "Live Foreground Monitor",
+              subtitle = if (state.isMonitorRunning) {
+                "Active — polling at custom dial interval"
+              } else {
+                "Run continuous checks every 10s–30m with persistent status"
+              },
+              checked = state.isMonitorRunning,
+              onCheckedChange = { enable ->
+                if (!enable) {
+                  onStopLiveMonitor()
+                  onShowMessage("Live foreground monitor stopped")
+                } else if (
+                  Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                  ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) !=
+                    PackageManager.PERMISSION_GRANTED
+                ) {
+                  notificationLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                } else {
+                  if (onStartLiveMonitor()) {
+                    onShowMessage("Live foreground monitor started")
+                  } else {
+                    onShowMessage("Could not start live monitor service")
+                  }
+                }
+              },
+              testTag = "switch_live_monitor",
+            )
+
+            Spacer(modifier = Modifier.height(8.dp))
+
+            IntervalDial(
+              totalSeconds = prefs.liveMonitorIntervalSeconds,
+              onIntervalCommitted = { seconds ->
+                onCommitLiveIntervalSeconds(seconds)
+              },
+            )
+
+            HorizontalDivider(
+              modifier = Modifier.padding(vertical = 14.dp),
+              color = MaterialTheme.colorScheme.outlineVariant,
+            )
+
             Text(
-              text = "Background Widget Refresh",
+              text = "Background Widget Refresh (Battery Saver)",
               style = MaterialTheme.typography.titleSmall,
               color = MaterialTheme.colorScheme.onSurface,
             )
@@ -273,6 +368,76 @@ fun WidgetStudioScreen(
                 )
               }
             }
+          }
+        }
+      }
+
+      // Custom GeoIP Endpoint
+      item {
+        Card(
+          shape = RoundedCornerShape(18.dp),
+          colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+          modifier = Modifier
+            .fillMaxWidth()
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(18.dp)),
+        ) {
+          Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+          ) {
+            Text(
+              text = "GeoIP Endpoint",
+              style = MaterialTheme.typography.titleSmall,
+              color = MaterialTheme.colorScheme.onSurface,
+            )
+            FlowRow(
+              horizontalArrangement = Arrangement.spacedBy(8.dp),
+              verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+              GeoIpPresets.forEach { (url, label) ->
+                FilterChip(
+                  selected = prefs.customGeoIpUrl == url,
+                  onClick = {
+                    urlDraft = url
+                    urlError = null
+                    onSaveCustomGeoIpUrl(url)
+                  },
+                  label = { Text(label) },
+                )
+              }
+            }
+            OutlinedTextField(
+              value = urlDraft,
+              onValueChange = { next ->
+                urlDraft = next
+                val trimmed = next.trim()
+                if (isValidHttpUrl(trimmed)) {
+                  urlError = null
+                  onSaveCustomGeoIpUrl(trimmed)
+                } else {
+                  urlError = "Enter a valid http:// or https:// JSON URL"
+                }
+              },
+              label = { Text("Custom GeoIP URL (optional)") },
+              placeholder = { Text("https://api.ip.sb/geoip") },
+              singleLine = true,
+              isError = urlError != null,
+              supportingText = urlError?.let { err -> { Text(err) } },
+              trailingIcon = if (urlDraft.isNotEmpty()) {
+                {
+                  IconButton(onClick = {
+                    urlDraft = ""
+                    urlError = null
+                    onSaveCustomGeoIpUrl("")
+                  }) {
+                    Icon(imageVector = Icons.Default.Close, contentDescription = "Clear URL")
+                  }
+                }
+              } else {
+                null
+              },
+              modifier = Modifier.fillMaxWidth(),
+            )
           }
         }
       }

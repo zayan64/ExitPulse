@@ -346,7 +346,7 @@ class ExitPulseWidgetProvider : AppWidgetProvider() {
       } else {
         views.setTextViewText(R.id.widget_ip_text, errorMessage ?: context.getString(R.string.widget_initial_ip))
         views.setTextViewText(R.id.widget_location_text, context.getString(R.string.widget_initial_location))
-        views.setTextViewText(R.id.widget_isp_text, "ExitPulse v3.5.1")
+        views.setTextViewText(R.id.widget_isp_text, "ExitPulse v3.5.2")
         views.setTextViewText(R.id.widget_time_text, "—")
       }
 
