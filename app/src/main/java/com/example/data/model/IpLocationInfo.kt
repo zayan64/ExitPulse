@@ -1,5 +1,7 @@
 package com.example.data.model
 
+import java.util.Locale
+
 data class IpLocationInfo(
   val ip: String,
   val ipVersion: String,
@@ -26,7 +28,7 @@ data class IpLocationInfo(
     get() = listOf(city, region, countryCode).filter { it.isNotBlank() }.joinToString(", ")
 
   val formattedCoordinates: String
-    get() = String.format("%.4f°, %.4f°", latitude, longitude)
+    get() = String.format(Locale.US, "%.4f°, %.4f°", latitude, longitude)
 
   fun maskedIp(): String {
     if (ip.contains(":")) {

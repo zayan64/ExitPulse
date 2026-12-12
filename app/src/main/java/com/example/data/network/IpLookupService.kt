@@ -84,12 +84,12 @@ interface FreeIpApi {
 object NetworkClientFactory {
   private val okHttpClient: OkHttpClient by lazy {
     OkHttpClient.Builder()
-      .connectTimeout(8, TimeUnit.SECONDS)
-      .readTimeout(8, TimeUnit.SECONDS)
-      .writeTimeout(8, TimeUnit.SECONDS)
+      .connectTimeout(4, TimeUnit.SECONDS)
+      .readTimeout(6, TimeUnit.SECONDS)
+      .writeTimeout(6, TimeUnit.SECONDS)
       .addInterceptor { chain ->
         val req = chain.request().newBuilder()
-          .header("User-Agent", "ExitPulse/3.5.0 (Android)")
+          .header("User-Agent", "ExitPulse/3.5.1 (Android)")
           .build()
         chain.proceed(req)
       }
